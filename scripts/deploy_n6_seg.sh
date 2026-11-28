@@ -27,8 +27,7 @@ while (($#)); do
 done
 MZ="$(realpath -e -- "$MZ")"
 MODEL="$(realpath -e -- "$MODEL")"
-export N6_DEPLOY_MODEL="$MODEL"
-export N6_DEPLOY_CLASSES="$ROOT/configs/coco80_classes.txt"
+CLASSES="$ROOT/configs/coco80_classes.txt"
 
 export STM32_AI_EXE="${STM32_AI_EXE:-$HOME/ST/STEdgeAI/4.0/Utilities/linux/stedgeai}"
 export STM32_CUBE_IDE_EXE="${STM32_CUBE_IDE_EXE:-/opt/st/stm32cubeide_2.2.0/stm32cubeide}"
@@ -45,9 +44,10 @@ export CLEARML_OFFLINE_MODE=1
 cd "$ROOT"
 
 test -x "$MAMBA"
-test -d "$ENV_MZ"
+test -x "$ENV_MZ/bin/python"
 test -s "$MODEL"
 test -s "$CONFIG"
+test -s "$CLASSES"
 
 mkdir -p "$ROOT/results/n6_deployment"
 
@@ -99,6 +99,28 @@ fi
 SERIAL="${SERIALS[0]}"
 printf '%s\n' "$SERIAL" > "$RUN/stlink_serial.txt"
 
+# ST 的設定解析器會以未展開的字串讀取 OmegaConf 設定。
+# 保存實際使用的檔名、工具路徑與板號，讓解析與事後核對使用同一份設定。
+"$ENV_MZ/bin/python" - "$CONFIG" "$RUN" "$MODEL" "$CLASSES" "$SERIAL" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+import yaml
+
+template, run_dir, model, classes, serial = sys.argv[1:]
+config = yaml.safe_load(Path(template).read_text())
+config["model"]["model_path"] = model
+config["dataset"]["classes_file_path"] = classes
+config["tools"]["stedgeai"]["path_to_stedgeai"] = os.environ["STM32_AI_EXE"]
+config["tools"]["path_to_cubeIDE"] = os.environ["STM32_CUBE_IDE_EXE"]
+config["deployment"]["hardware_setup"]["stlink_serial_number"] = serial
+config["hydra"]["run"]["dir"] = run_dir
+config["hydra"].setdefault("job", {})["chdir"] = False
+output = Path(run_dir) / "deployment_effective.yaml"
+output.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
+PY
+
 printf '\n===== 測試目標板 SWD 連線 =====\n'
 
 "$STM32_CUBE_PROG_EXE" \
@@ -107,6 +129,8 @@ printf '\n===== 測試目標板 SWD 連線 =====\n'
 
 printf '\n===== 開始模型庫正式部署 =====\n'
 printf '目標 ST-LINK：%s\n' "$SERIAL"
+printf '量化模型：%s\n' "$MODEL"
+printf '部署設定：%s\n' "$RUN/deployment_effective.yaml"
 printf '結果目錄：%s\n' "$RUN"
 
 # 相對 C 專案路徑以這個工作目錄為基準。
@@ -115,15 +139,8 @@ cd "$MZ/instance_segmentation"
 "$MAMBA" run \
   -p "$ENV_MZ" \
   python -u stm32ai_main.py \
-  --config-path "$ROOT/configs" \
-  --config-name deployment_n6_seg_local \
-  'model.model_path=${oc.env:N6_DEPLOY_MODEL}' \
-  'dataset.classes_file_path=${oc.env:N6_DEPLOY_CLASSES}' \
-  'tools.stedgeai.path_to_stedgeai=${oc.env:STM32_AI_EXE}' \
-  'tools.path_to_cubeIDE=${oc.env:STM32_CUBE_IDE_EXE}' \
-  "hydra.run.dir=$RUN" \
-  "hydra.job.chdir=False" \
-  "++deployment.hardware_setup.stlink_serial_number='${SERIAL}'" \
+  --config-path "$RUN" \
+  --config-name deployment_effective \
   2>&1 | tee "$RUN/console.log"
 
 printf '\n===== 模型庫部署命令已正常結束 =====\n'
