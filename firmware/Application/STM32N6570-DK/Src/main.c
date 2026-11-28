@@ -33,6 +33,10 @@
 #include "main.h"
 #include <stdio.h>
 #include "app_config.h"
+#include "project_perf_config.h"
+#if !PROJECT_FRAME_DIAGNOSTICS
+#include "project_perf_window.h"
+#endif
 #include "crop_img.h"
 #include "stlogo.h"
 
@@ -109,18 +113,18 @@ iseg_pp_out_t pp_output;
 /* PROJECT_UART_INFERENCE_RESULT */
 static uint32_t uart_frame_seq = 0;
 
-#define ALIGN_TO_16(value) (((value) + 15) & ~15)
+#define NN_PIXEL_ROW_BYTES (STAI_NETWORK_IN_1_WIDTH * STAI_NETWORK_IN_1_CHANNEL)
+#define NN_CAMERA_PITCH     ((NN_PIXEL_ROW_BYTES + 15U) & ~15U)
+#define DCMIPP_NN_NEEDS_CROP (NN_CAMERA_PITCH != NN_PIXEL_ROW_BYTES)
 
-/* When NN input dimensions are not a multiple of 16, the DCMIPP output needs cropping */
-#if (STAI_NETWORK_IN_1_WIDTH * STAI_NETWORK_IN_1_CHANNEL) != ALIGN_TO_16(STAI_NETWORK_IN_1_WIDTH * STAI_NETWORK_IN_1_CHANNEL)
-#define DCMIPP_NN_NEEDS_CROP 1
-#define DCMIPP_OUT_NN_LEN (ALIGN_TO_16(STAI_NETWORK_IN_1_WIDTH * STAI_NETWORK_IN_1_CHANNEL) * STAI_NETWORK_IN_1_HEIGHT)
-#define DCMIPP_OUT_NN_BUFF_LEN (DCMIPP_OUT_NN_LEN + 32 - DCMIPP_OUT_NN_LEN%32)
-
-__attribute__ ((aligned (32)))
-static uint8_t dcmipp_out_nn[DCMIPP_OUT_NN_BUFF_LEN];
-#else
-#define DCMIPP_NN_NEEDS_CROP 0
+#if PROJECT_OVERLAP_CAPTURE || DCMIPP_NN_NEEDS_CROP
+/* Round both ends to cache-line boundaries so invalidation only affects this slot. */
+#define NN_CAMERA_BYTES (NN_CAMERA_PITCH * STAI_NETWORK_IN_1_HEIGHT)
+#if PROJECT_OVERLAP_CAPTURE
+__attribute__((section(".psram_bss")))
+#endif
+__attribute__((aligned(32)))
+static uint8_t dcmipp_out_nn[(NN_CAMERA_BYTES + 31U) & ~31U];
 #endif
 
 /* model */
@@ -140,7 +144,9 @@ static void CONSOLE_Config(void);
 static void NPURam_enable(void);
 static void NPUCache_config(void);
 static void Display_NetworkOutput(iseg_pp_out_t *p_postprocess, uint32_t inference_ms);
-static void UART_SendInferenceResult(iseg_pp_out_t *p_postprocess, uint32_t inference_ms);
+#if PROJECT_FRAME_DIAGNOSTICS
+static void UART_SendInferenceResult(iseg_pp_out_t *p_postprocess, uint32_t inference_ms, uint32_t frame_id);
+#endif
 static void LCD_init(void);
 static void Security_Config(void);
 static void set_clk_sleep_mode(void);
@@ -156,6 +162,20 @@ static void NeuralNetwork_init(uint32_t *nn_in_length, stai_ptr *nn_out, stai_si
   * @retval None
   */
 #include "project_region_event.h"
+
+/* Only one PIPE2 snapshot is outstanding. The frame IRQ publishes its timestamp
+ * and sequence before cameraFrameReceived. No new request is issued until the
+ * previous image has been consumed, so that metadata stays with the image. */
+static uint32_t StartNNSnapshot(void)
+{
+  uint32_t request_tick = HAL_GetTick();
+#if PROJECT_OVERLAP_CAPTURE || DCMIPP_NN_NEEDS_CROP
+  CameraPipeline_NNPipe_Start(dcmipp_out_nn, CMW_MODE_SNAPSHOT);
+#else
+  CameraPipeline_NNPipe_Start(nn_in, CMW_MODE_SNAPSHOT);
+#endif
+  return request_tick;
+}
 
 int main(void)
 {
@@ -182,6 +202,16 @@ int main(void)
   CameraPipeline_Init(&lcd_bg_area.XSize, &lcd_bg_area.YSize, &pitch_nn);
 
   LCD_init();
+  if (pitch_nn != NN_CAMERA_PITCH ||
+      nn_in_len != NN_PIXEL_ROW_BYTES * STAI_NETWORK_IN_1_HEIGHT)
+  {
+    Region_Fault("INPUT_LAYOUT");
+  }
+#if PROJECT_OVERLAP_CAPTURE || DCMIPP_NN_NEEDS_CROP
+  /* PIPE2 is the slot's sole writer from here on; discard any startup/cache
+   * contents before the first DMA. CPU reads after EOF can only create clean lines. */
+  SCB_InvalidateDCache_by_Addr(dcmipp_out_nn, sizeof(dcmipp_out_nn));
+#endif
 
   /* Start LCD Display camera pipe stream */
   CameraPipeline_DisplayPipe_Start(lcd_bg_buffer, CMW_MODE_CONTINUOUS);
@@ -203,47 +233,87 @@ int main(void)
   printf("========================================\n");
 
   /*** App Loop: PROJECT_A3_PROFILE_V1 ***************************************/
+#if PROJECT_FRAME_DIAGNOSTICS
   uint32_t prev_start = 0, prev_log_ms = 0, have_prev = 0;
-  uint32_t first_display_end = 0, have_display = 0;
+#endif
+  uint32_t first_display_end = 0, have_display = 0, warmup = 1;
+
+  printf("PERF_CONFIG,overlap=%d,frame_diagnostics=%d\r\n",
+         PROJECT_OVERLAP_CAPTURE, PROJECT_FRAME_DIAGNOSTICS);
 
   printf("REGION_CONFIG,%u,%u,%u,%u,%u,%u\r\n",
       REGION_X_MIN, REGION_X_MAX, REGION_Y_MIN, REGION_Y_MAX,
       REGION_ENTER_FRAMES, REGION_EXIT_FRAMES);
+#if PROJECT_FRAME_DIAGNOSTICS
   printf("PROFILE_HEADER,frame,capture_seq,det,isp_ms,capture_ms,input_ms,inference_ms,post_ms,region_ms,uart_ms,display_ms,cache_ms,result_ms,region_result_ms,work_ms,prev_cycle_ms,prev_log_ms,warmup\r\n");
+#else
+  printf("PERF_HEADER,first_frame,last_frame,first_seq,last_seq,samples,elapsed_ms,"
+         "update_p95_ms,decision_age_p95_ms,decision_age_max_ms,display_age_p95_ms,display_age_max_ms,"
+         "isp_total_ms,wait_total_ms,prep_total_ms,inference_total_ms,post_total_ms,uart_total_ms,draw_total_ms\r\n");
+#endif
   fflush(stdout);
 
+#if PROJECT_OVERLAP_CAPTURE
+  uint32_t capture_start = 0;
+  uint8_t need_first_snapshot = 1;
+#endif
   while (1)
   {
     const uint32_t loop_start = HAL_GetTick();
+#if PROJECT_FRAME_DIAGNOSTICS
     const uint32_t prev_cycle_ms = have_prev ? loop_start - prev_start : 0;
     prev_start = loop_start;
     have_prev = 1;
+#endif
 
     CameraPipeline_IspUpdate();
-    const uint32_t capture_start = HAL_GetTick();
-
-#if DCMIPP_NN_NEEDS_CROP
-    CameraPipeline_NNPipe_Start(dcmipp_out_nn, CMW_MODE_SNAPSHOT);
+    const uint32_t wait_start = HAL_GetTick();
+    const uint32_t isp_ms = wait_start - loop_start;
+#if PROJECT_OVERLAP_CAPTURE
+    if (need_first_snapshot)
+    {
+      capture_start = StartNNSnapshot();
+      need_first_snapshot = 0;
+    }
 #else
-    CameraPipeline_NNPipe_Start(nn_in, CMW_MODE_SNAPSHOT);
+    const uint32_t capture_start = StartNNSnapshot();
 #endif
 
     while (cameraFrameReceived == 0)
     {
-      if ((uint32_t)(HAL_GetTick() - capture_start) >= REGION_CAPTURE_TIMEOUT_MS)
+      if (HAL_GetTick() - capture_start >= REGION_CAPTURE_TIMEOUT_MS &&
+          cameraFrameReceived == 0)
         Region_Fault("CAPTURE_TIMEOUT");
     }
     const uint32_t capture_done = cameraFrameTick;
     const uint32_t capture_seq = cameraFrameSeq;
     cameraFrameReceived = 0;
+    if (capture_done - capture_start >= REGION_CAPTURE_TIMEOUT_MS)
+      Region_Fault("CAPTURE_TIMEOUT");
+#if PROJECT_FRAME_DIAGNOSTICS && !PROJECT_OVERLAP_CAPTURE
+    /* Preserve the A3 PROFILE boundary at the camera IRQ for its baseline. */
+    const uint32_t input_start = capture_done;
+    const uint32_t capture_wait_ms = capture_done - wait_start;
+#else
+    const uint32_t input_start = HAL_GetTick();
+    const uint32_t capture_wait_ms = input_start - wait_start;
+#endif
 
     uint32_t ts[2] = { 0 };
-
-#if DCMIPP_NN_NEEDS_CROP
+#if PROJECT_OVERLAP_CAPTURE || DCMIPP_NN_NEEDS_CROP
     SCB_InvalidateDCache_by_Addr(dcmipp_out_nn, sizeof(dcmipp_out_nn));
+#if DCMIPP_NN_NEEDS_CROP
     img_crop(dcmipp_out_nn, nn_in, pitch_nn, STAI_NETWORK_IN_1_WIDTH,
              STAI_NETWORK_IN_1_HEIGHT, STAI_NETWORK_IN_1_CHANNEL);
+#else
+    memcpy(nn_in, dcmipp_out_nn, nn_in_len);
+#endif
     SCB_CleanInvalidateDCache_by_Addr(nn_in, nn_in_len);
+#endif
+#if PROJECT_OVERLAP_CAPTURE
+    /* The NPU owns nn_in. PIPE2 can refill its independent slot while inference,
+     * post-processing and presentation consume the current result. */
+    capture_start = StartNNSnapshot();
 #endif
 
     ts[0] = HAL_GetTick();
@@ -262,12 +332,15 @@ int main(void)
     const uint32_t region_end = HAL_GetTick();
 
     /* 與既有 FRAME、DET、END 使用相同的影格編號。 */
-    const uint32_t frame_id = uart_frame_seq;
-    UART_SendInferenceResult(&pp_output, ts[1] - ts[0]);
+    const uint32_t frame_id = uart_frame_seq++;
+#if PROJECT_FRAME_DIAGNOSTICS
+    UART_SendInferenceResult(&pp_output, ts[1] - ts[0], frame_id);
+#endif
     if (region_event)
       printf("EVENT,%lu,%s,%lu\r\n", (unsigned long)frame_id, region_event,
              (unsigned long)project_region.people);
-    fflush(stdout);
+    if (PROJECT_FRAME_DIAGNOSTICS || region_event)
+      fflush(stdout);
     const uint32_t uart_end = HAL_GetTick();
 
     Display_NetworkOutput(&pp_output, ts[1] - ts[0]);
@@ -288,17 +361,18 @@ int main(void)
     const uint32_t work_end = HAL_GetTick();
 
     /* 排除開場畫面影響，且至少將前 30 幀標記為暖機。 */
-    const uint32_t warmup =
-        (work_end - first_display_end < 5000U) || (frame_id < 30U);
+    if (warmup && work_end - first_display_end >= 5000U && frame_id >= 30U)
+      warmup = 0;
 
+#if PROJECT_FRAME_DIAGNOSTICS
     const uint32_t log_start = HAL_GetTick();
     printf("PROFILE,%lu,%lu,%ld,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\r\n",
            (unsigned long)(frame_id),
            (unsigned long)(capture_seq),
            (long)(pp_output.nb_detect),
-           (unsigned long)(capture_start - loop_start),
-           (unsigned long)(capture_done - capture_start),
-           (unsigned long)(ts[0] - capture_done),
+           (unsigned long)isp_ms,
+           (unsigned long)capture_wait_ms,
+           (unsigned long)(ts[0] - input_start),
            (unsigned long)(ts[1] - ts[0]),
            (unsigned long)(post_end - ts[1]),
            (unsigned long)(region_end - post_end),
@@ -315,6 +389,19 @@ int main(void)
 
     /* 本列輸出完成後才能知道耗時，因此留到下一列回報。 */
     prev_log_ms = HAL_GetTick() - log_start;
+#else
+    if (!warmup)
+    {
+      const ProjectPerfSample sample = {
+        .frame = frame_id, .seq = capture_seq, .capture_done = capture_done,
+        .decision = region_end, .display = display_end,
+        .isp_ms = isp_ms, .wait_ms = capture_wait_ms, .prep_ms = ts[0] - input_start,
+        .inference_ms = ts[1] - ts[0], .post_ms = post_end - ts[1],
+        .uart_ms = uart_end - region_end, .draw_ms = display_end - uart_end
+      };
+      ProjectPerf_Record(&sample);
+    }
+#endif
   }
 }
 
@@ -507,12 +594,12 @@ void IAC_IRQHandler(void)
  * Floating-point values are converted to fixed-point integers so that
  * printf("%f") is not required.
  */
+#if PROJECT_FRAME_DIAGNOSTICS
 static void UART_SendInferenceResult(iseg_pp_out_t *p_postprocess,
-                                     uint32_t inference_ms)
+                                     uint32_t inference_ms, uint32_t frame_id)
 {
   iseg_pp_outBuffer_t *rois = p_postprocess->pOutBuff;
   int32_t nb_detect = p_postprocess->nb_detect;
-  uint32_t frame_id = uart_frame_seq++;
 
   printf("FRAME,%lu,%lu,%ld\r\n",
          (unsigned long)frame_id,
@@ -563,6 +650,7 @@ static void UART_SendInferenceResult(iseg_pp_out_t *p_postprocess,
   printf("END,%lu\r\n",
          (unsigned long)frame_id);
 }
+#endif
 
 
 static void Display_NetworkOutput(iseg_pp_out_t *p_postprocess, uint32_t inference_ms)

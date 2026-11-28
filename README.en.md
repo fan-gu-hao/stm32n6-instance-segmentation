@@ -14,6 +14,8 @@ This is an **MCU-class edge AI system**. A pretrained YOLOv8n-seg model is expor
 
 The implementation covers the model workflow, Model Zoo code-generation corrections, detection/mask output mapping, NPU compilation, runtime and linker configuration, boot-image packaging and board deployment, together with structured UART output and person-region events.
 
+**Performance work in progress.** The controlled export, 50-image host evaluation, and four Cortex-M55 firmware builds have been verified. The new camera path uses a separate 192 KiB staging buffer. Board inference time and update rate are pending. [Results and reproduction instructions](docs/performance-update/README.md)
+
 ## Project Goal and Deliverables
 
 The model processes **256 × 256 RGB input** for **80-class instance segmentation**, and the board displays object classes, bounding boxes and individual masks. It publishes structured results over UART and detects people entering or leaving a defined region. Camera capture, inference, postprocessing and display run on the board.

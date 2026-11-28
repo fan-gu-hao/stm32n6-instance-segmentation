@@ -1,0 +1,293 @@
+{
+  "original_pt_sha256": "a7cd8f929e1903d78a12a48efecab430209f18dc46cb96c3599a5980c63c423c",
+  "onnx_sha256": "2615c819f54ba2bb4d19fe40ff3fc9380a807bd7e8dc887e8df6000476dad66e",
+  "onnx2tf": "1.26.3",
+  "tensorflow": "2.18.0",
+  "quantizer_sha256": "5e89502b64e45f26a453ac10de7ccf03bfe088b05273960dbbda322ce270a2c8",
+  "calibration_sha256": {
+    "000000000036.jpg": "4c28394898302bef227834d63498a0fc54e4295f11c590c8a8ebcba51347bc03",
+    "000000000042.jpg": "c87afb6dfe55db1cada52479ed939a231e030d64f5e3c3eaf7eb1544591f853a",
+    "000000000049.jpg": "86b46022d382f67b0934147fe515e1c3c3f5c04db45045516214b5e3092148e3",
+    "000000000061.jpg": "6460e4a7cc80e34815aba8910a23152a16a24a416fa598138bd9231cccd413e2"
+  },
+  "converter_sample_sha256": "7760bb2bc187ab76c0a9249033ccfe2bf98423f075d6251d966a5deedc8a1379",
+  "pc_evaluation": {
+    "runtime": "ai-edge-litert 2.1.4 / XNNPACK, 1 thread",
+    "opencv": "4.10.0",
+    "numpy": "1.26.4",
+    "scipy": "1.17.0",
+    "confidence": 0.25,
+    "rgb_sha256": "d00ff58446566ec70d958a0ae0ac88a4d0ea205aa42142806af9d3e7b3a54879",
+    "images": 50
+  },
+  "models": {
+    "official": {
+      "sha256": "3316733125a5fb85d66ed33993627b5d293b3baceb348b137132071ca365ebd6",
+      "operators": {
+        "ADD": 8,
+        "CONCATENATION": 19,
+        "CONV_2D": 76,
+        "LOGISTIC": 67,
+        "MAX_POOL_2D": 3,
+        "MUL": 68,
+        "PAD": 7,
+        "QUANTIZE": 3,
+        "RESHAPE": 9,
+        "RESIZE_NEAREST_NEIGHBOR": 2,
+        "SOFTMAX": 1,
+        "STRIDED_SLICE": 20,
+        "SUB": 2,
+        "TRANSPOSE": 7,
+        "TRANSPOSE_CONV": 1
+      },
+      "inputs": [
+        {
+          "name": "serving_default_images:0",
+          "shape": [
+            1,
+            256,
+            256,
+            3
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.003921568859368563
+          ],
+          "zero_point": [
+            -128
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "PartitionedCall:0",
+          "shape": [
+            1,
+            116,
+            1344
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.02002006210386753
+          ],
+          "zero_point": [
+            25
+          ]
+        },
+        {
+          "name": "PartitionedCall:1",
+          "shape": [
+            1,
+            64,
+            64,
+            32
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.020748687908053398
+          ],
+          "zero_point": [
+            -115
+          ]
+        }
+      ],
+      "pc_metrics": {
+        "tp": 40,
+        "fp": 11,
+        "fn": 19,
+        "mean_matched_mask_iou": 0.756472611816841,
+        "small_matched_total": [
+          3,
+          9
+        ],
+        "crowded_matched_total": [
+          14,
+          30
+        ]
+      }
+    },
+    "gpu_on": {
+      "sha256": "3b98f0b2c787f61c17f7b763eb70599bb58d49f13c74fb4968e0797c4fba9b96",
+      "operators": {
+        "ADD": 8,
+        "CONCATENATION": 19,
+        "CONV_2D": 76,
+        "LOGISTIC": 67,
+        "MAX_POOL_2D": 3,
+        "MUL": 332,
+        "PAD": 7,
+        "QUANTIZE": 3,
+        "RESHAPE": 9,
+        "RESIZE_NEAREST_NEIGHBOR": 2,
+        "SOFTMAX": 1,
+        "STRIDED_SLICE": 20,
+        "SUB": 2,
+        "TRANSPOSE": 7,
+        "TRANSPOSE_CONV": 1
+      },
+      "inputs": [
+        {
+          "name": "serving_default_images:0",
+          "shape": [
+            1,
+            256,
+            256,
+            3
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.003921568859368563
+          ],
+          "zero_point": [
+            -128
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "PartitionedCall:1",
+          "shape": [
+            1,
+            64,
+            64,
+            32
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.017772065475583076
+          ],
+          "zero_point": [
+            -112
+          ]
+        },
+        {
+          "name": "PartitionedCall:0",
+          "shape": [
+            1,
+            116,
+            1344
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.0191189032047987
+          ],
+          "zero_point": [
+            16
+          ]
+        }
+      ],
+      "pc_metrics": {
+        "tp": 39,
+        "fp": 5,
+        "fn": 20,
+        "mean_matched_mask_iou": 0.7694421132621814,
+        "small_matched_total": [
+          2,
+          9
+        ],
+        "crowded_matched_total": [
+          14,
+          30
+        ]
+      }
+    },
+    "gpu_off": {
+      "sha256": "5cccd9782ed234006b3d3b56e73920320426827fd63924764ccf6a709e1f32eb",
+      "operators": {
+        "ADD": 8,
+        "CONCATENATION": 19,
+        "CONV_2D": 76,
+        "LOGISTIC": 67,
+        "MAX_POOL_2D": 3,
+        "MUL": 68,
+        "PAD": 7,
+        "QUANTIZE": 3,
+        "RESHAPE": 9,
+        "RESIZE_NEAREST_NEIGHBOR": 2,
+        "SOFTMAX": 1,
+        "STRIDED_SLICE": 20,
+        "SUB": 2,
+        "TRANSPOSE": 7,
+        "TRANSPOSE_CONV": 1
+      },
+      "inputs": [
+        {
+          "name": "serving_default_images:0",
+          "shape": [
+            1,
+            256,
+            256,
+            3
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.003921568859368563
+          ],
+          "zero_point": [
+            -128
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "PartitionedCall:1",
+          "shape": [
+            1,
+            64,
+            64,
+            32
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.017772065475583076
+          ],
+          "zero_point": [
+            -112
+          ]
+        },
+        {
+          "name": "PartitionedCall:0",
+          "shape": [
+            1,
+            116,
+            1344
+          ],
+          "dtype": "INT8",
+          "scale": [
+            0.0191189032047987
+          ],
+          "zero_point": [
+            16
+          ]
+        }
+      ],
+      "pc_metrics": {
+        "tp": 39,
+        "fp": 4,
+        "fn": 20,
+        "mean_matched_mask_iou": 0.7635247555078982,
+        "small_matched_total": [
+          2,
+          9
+        ],
+        "crowded_matched_total": [
+          14,
+          30
+        ]
+      }
+    }
+  },
+  "board_measurements": null,
+  "float_output_comparison": {
+    "(1, 116, 1344)": {
+      "max_abs": 0,
+      "non_equal_elements": 0,
+      "images_equal": 50
+    },
+    "(1, 64, 64, 32)": {
+      "max_abs": 0,
+      "non_equal_elements": 0,
+      "images_equal": 50
+    }
+  }
+}

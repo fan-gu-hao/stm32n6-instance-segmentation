@@ -4,17 +4,37 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MZ="$ROOT/stm32ai-modelzoo-services"
 
-MAMBA="$HOME/STM32N6ai/tools/bin/micromamba"
-ENV_MZ="$HOME/STM32N6ai/course13_yolov8_coco80_n6/stm32ai-modelzoo-services/env_mz"
+MAMBA="${N6_MAMBA:-$HOME/STM32N6ai/tools/bin/micromamba}"
+ENV_MZ="${N6_MODELZOO_ENV:-$HOME/STM32N6ai/course13_yolov8_coco80_n6/stm32ai-modelzoo-services/env_mz}"
 
 MODEL="$ROOT/models/st_quantized/yolov8n_256_quant_pc_ii_seg_coco-st.tflite"
 CONFIG="$ROOT/configs/deployment_n6_seg_local.yaml"
 
-export STM32_AI_EXE="$HOME/ST/STEdgeAI/4.0/Utilities/linux/stedgeai"
-export STM32_CUBE_IDE_EXE="/opt/st/stm32cubeide_2.2.0/stm32cubeide"
+usage() {
+    echo "用法：bash scripts/deploy_n6_seg.sh [--model-zoo 模型工具庫目錄] [--model 量化模型檔]"
+    echo "在指定工具庫的 STM32N6 子專案重新產碼、建置並燒錄；預設使用原開發環境。"
+}
 
-export STM32_CUBE_PROG_EXE="/usr/local/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_Programmer_CLI"
-export STM32_SIGNINGTOOL_CLI="/usr/local/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_SigningTool_CLI"
+while (($#)); do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --model-zoo|--model)
+            if (($# < 2)); then usage >&2; exit 2; fi
+            if [[ $1 == --model-zoo ]]; then MZ="$2"; else MODEL="$2"; fi
+            shift 2 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+MZ="$(realpath -e -- "$MZ")"
+MODEL="$(realpath -e -- "$MODEL")"
+export N6_DEPLOY_MODEL="$MODEL"
+export N6_DEPLOY_CLASSES="$ROOT/configs/coco80_classes.txt"
+
+export STM32_AI_EXE="${STM32_AI_EXE:-$HOME/ST/STEdgeAI/4.0/Utilities/linux/stedgeai}"
+export STM32_CUBE_IDE_EXE="${STM32_CUBE_IDE_EXE:-/opt/st/stm32cubeide_2.2.0/stm32cubeide}"
+
+export STM32_CUBE_PROG_EXE="${STM32_CUBE_PROG_EXE:-/usr/local/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_Programmer_CLI}"
+export STM32_SIGNINGTOOL_CLI="${STM32_SIGNINGTOOL_CLI:-/usr/local/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_SigningTool_CLI}"
 
 export PATH="$(dirname "$STM32_CUBE_PROG_EXE"):$(dirname "$STM32_CUBE_IDE_EXE"):$PATH"
 
@@ -42,6 +62,12 @@ cp "$CONFIG" "$RUN/deployment_requested.yaml"
 sha256sum "$MODEL" > "$RUN/model.sha256"
 
 git -C "$MZ" rev-parse HEAD > "$RUN/modelzoo_commit.txt"
+
+BOARD="$MZ/application_code/instance_segmentation/STM32N6/Application/STM32N6570-DK"
+sha256sum "$BOARD/Src/main.c" > "$RUN/firmware_source.sha256"
+if [[ -f "$BOARD/Inc/project_perf_config.h" ]]; then
+    cp "$BOARD/Inc/project_perf_config.h" "$RUN/"
+fi
 
 cp \
   "$MZ/application_code/instance_segmentation/STM32N6/stmaic_STM32N6570-DK.conf" \
@@ -91,6 +117,10 @@ cd "$MZ/instance_segmentation"
   python -u stm32ai_main.py \
   --config-path "$ROOT/configs" \
   --config-name deployment_n6_seg_local \
+  'model.model_path=${oc.env:N6_DEPLOY_MODEL}' \
+  'dataset.classes_file_path=${oc.env:N6_DEPLOY_CLASSES}' \
+  'tools.stedgeai.path_to_stedgeai=${oc.env:STM32_AI_EXE}' \
+  'tools.path_to_cubeIDE=${oc.env:STM32_CUBE_IDE_EXE}' \
   "hydra.run.dir=$RUN" \
   "hydra.job.chdir=False" \
   "++deployment.hardware_setup.stlink_serial_number='${SERIAL}'" \
