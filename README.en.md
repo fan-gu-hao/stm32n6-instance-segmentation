@@ -2,29 +2,43 @@
 
 [繁體中文](README.md) | **English**
 
-![STM32N6570-DK demonstration showing person, laptop, cup and bottle detections with instance masks](assets/demo/stm32n6-instance-segmentation.jpg)
+The STM32N6570-DK boots from external flash, captures camera frames, identifies 80 COCO object classes and draws an individual mask for each detection. The demonstration firmware (`small_person_1`) runs a 256 × 256 YOLOv8n-seg model on the Neural-ART NPU. **It delivers 25.112 detection updates/s in a single-person scene and 22.449 updates/s with a bottle, cup, person and table in view.**
 
-**On-board demonstration:** person, laptop, cup and bottle detections with bounding boxes and colored instance masks rendered on the board's display. The person-region status shows **ROI: OCCUPIED**.
+![Bounding boxes and instance masks for a person, laptop, cup and bottle on the STM32N6570-DK](assets/demo/stm32n6-instance-segmentation.jpg)
 
-This is an **MCU-class edge AI system**. A pretrained YOLOv8n-seg model is exported, quantized to per-channel INT8 using ST tools, and compiled with Neural-ART for deployment on STM32N6. The on-chip NPU accelerates inference, working with the Cortex-M55 CPU to handle image processing and application control.
+### Camera, inference and display
 
-**After flashing, the system boots independently from external flash. Camera capture, model inference, segmentation postprocessing and LCD output all run on the board, without cloud services or a host computer performing inference.** The computer is used for model preparation, development and programming; a serial connection can optionally receive the board's results for logging.
+In the original single-person run, sequential capture with per-frame diagnostics delivered 7.60 updates/s. Overlapping capture and inference brought this to 20.10 updates/s. The current release adds hardware double buffering and partial overlay updates. [Firmware versions and test conditions](docs/performance-update/README.md#單人韌體演進)
 
-**Technical focus:** Edge Computing · MCU-Class AI · Embedded AI · STM32N6570-DK · Cortex-M55 · Neural-ART NPU · YOLOv8n-seg · PyTorch · ONNX · onnx2tf · TensorFlow SavedModel · TFLite · Per-channel INT8 quantization · ST Model Zoo adaptation · C firmware · Camera / LCD · UART · Linker sections · External memory · Flash boot
+- Hardware double buffering lets the camera capture the next frame while the processor works. The application copies a completed frame to the NPU input and retries a copy that crosses a buffer switch. Frame numbers and timestamps follow the image through the decision and display stages.
+- Disabling the GPU-delegate optimization during export from the same ONNX graph removes 264 multiplication nodes at 66 activation sites. After ST per-channel quantization and compilation, fixed-input inference takes 31.517 ms on the board, down from 48.844 ms.
+- The display combines adjacent mask cells into horizontal runs and clears previously drawn regions. Occupancy uses the bottom center of the visible person box. Region events are reported immediately and timing is summarized every 1,000 updates. [Implementation and measurements](docs/performance-update/README.md)
 
-The implementation covers the model workflow, Model Zoo code-generation corrections, detection/mask output mapping, NPU compilation, runtime and linker configuration, boot-image packaging and board deployment, together with structured UART output and person-region events.
+## Comparison with ST's reference YOLOv8n-seg model
 
-**Performance work in progress.** The controlled export, 50-image host evaluation, and four Cortex-M55 firmware builds have been verified. The new camera path uses a separate 192 KiB staging buffer. Board inference time and update rate are pending. [Results and reproduction instructions](docs/performance-update/README.md)
+All three quantized files share the architecture, 256 × 256 input and 80-class INT8 specification. Their hashes identify the individual artifacts. Each ran on the same STM32N6570-DK with the same clocks, camera application, postprocessing and display policy. Inference is the mean of 30 synchronous calls after two warmups on a fixed image. Live throughput uses two 1,000-update windows per model.
+
+| Measurement | Previous project model | Current project model | ST reference model |
+|---|---:|---:|---:|
+| On-board inference (ms) | 48.844 | **31.517** | 31.719 |
+| On-board single-person updates/s | 17.223 | **25.112** | 25.110 |
+| Host precision, 5,000 images and 80 classes | 75.30% | **74.25%** | 71.70% |
+| Host recall, 5,000 images and 80 classes | 34.56% | **35.06%** | 35.54% |
+| Host mean mask IoU over matched detections | 0.7545 | **0.7550** | 0.7505 |
+
+The host evaluation counted 31,652 individually annotated objects visible after the center crop at the deployed score thresholds. The current model found 150 fewer objects than ST and produced 591 fewer false positives. A separate 3,000-update mixed-scene run on the current firmware averaged 31.503 ms for inference, 5.390 ms for postprocessing and 4.431 ms for drawing and display submission. Mask IoU averages only detections matched to a same-class ground-truth box. The ST on-board comparison covers the fixed input and single-person scene. All three models use the project's score thresholds of 0.25 generally and 0.20 for small people. ST's deployment example sets the general threshold to 0.50. [ST quantized model](https://github.com/stm32-hotspot/ultralytics/blob/be7d885c94ed8fafe00f03776e5f9e5fcde61dd1/examples/YOLOv8-STEdgeAI/stedgeai_models/segmentation/yolov8n_256_quant_pc_ii_seg_coco-st.tflite) · [ST deployment example](https://github.com/STMicroelectronics/stm32ai-modelzoo-services/blob/a07f68a173bb42169e0dea9dbe0ae3a73f9e35a3/instance_segmentation/config_file_examples/deployment_n6_yolov8n_seg_config.yaml) · [Per-class results](docs/performance-update/evidence/coco5000-by-class.csv) · [Test conditions](docs/performance-update/README.md)
+
+[Demonstration firmware source](firmware/small_person_1/) · [Rebuild and flash](docs/performance-update/README.md#重建展示韌體)
 
 ## Project Goal and Deliverables
 
 The model processes **256 × 256 RGB input** for **80-class instance segmentation**, and the board displays object classes, bounding boxes and individual masks. It publishes structured results over UART and detects people entering or leaving a defined region. Camera capture, inference, postprocessing and display run on the board.
 
-The deliverables include application source, Model Zoo adaptation patches, model and deployment configurations, operational scripts, pinned versions, and records of correctness, performance, memory allocation, rebuilds and board operation. The eight-stage overview connects development with all A1–A5 tests; detailed verification and experiment results are collected at the end of this page.
+The deliverables include application source, Model Zoo adaptation patches, model and deployment configurations, operational scripts, pinned versions, and records of correctness, performance, memory allocation, rebuilds and board operation.
 
-## From Environment Setup to Board Acceptance: 8 Key Stages
+## Development and board validation
 
-These stages cover development, deployment and all A1–A5 tests. The detailed 17 development steps remain in the [work and code index](docs/WORK_IMPLEMENTATION_INDEX.md); measured results and test scope appear at the end of this page.
+Stages 1–8 establish the system and the A1–A5 baselines. Stage 9 builds on that work with the demonstration firmware and the same-board ST comparison. [Development and code index](docs/WORK_IMPLEMENTATION_INDEX.md)
 
 | Stage | Work | Code and records |
 | --- | --- | --- |
@@ -36,6 +50,7 @@ These stages cover development, deployment and all A1–A5 tests. The detailed 1
 | **6. Camera, UART and person-region events** | Integrate capture, cache maintenance, inference, segmentation display, structured UART and person entry/exit events; add timing and failure handling, and retain the historical interrupt-driven UART experiment and restoration records. | [Main application](firmware/Application/STM32N6570-DK/Src/main.c) · [Camera pipeline](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c) · [Region events](firmware/Application/STM32N6570-DK/Inc/project_region_event.h) · [UART experiment](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
 | **7. A2–A4: Correctness, performance and memory validation** | **A2:** four fixed inputs, three model-output sets and a 50-image regression; **A3:** camera-stage timing, repeated inference and execution-block bottleneck analysis; **A4:** reduce available NPU RAM and compare allocation, execution time and output equality. | [A2 correctness](docs/a2_validation_20260918/README.md) · [A3 performance](docs/a3_performance_20260918/README.md) · [A4 memory](docs/a4_memory_20260918/README.md) |
 | **8. A1 and A5: Source rebuild and board acceptance** | **A1:** pin sources, patches and dependencies, verify restoration, clean-build in the existing environment and check flash readback; **A5:** three cold boots, controlled entry/exit, a 30-minute stability retest, simulated capture timeout and production firmware restoration, retaining failed-run records and the delivery index. | [A1 rebuild](docs/a1_reproducible_20260918/README.md) · [A5 acceptance](docs/a5_acceptance_20260919/README.md) · [Delivery index](docs/a5_acceptance_20260919/DELIVERY.md) |
+| **9. Demonstration firmware and same-board reference comparison** | Re-export the model, integrate double-buffered capture, partial overlay updates and clipped person-box decisions. Verify fixed-input inference, live throughput, a 30-minute run and all-class host detection over 5,000 images. | [Stage 9 implementation and results](docs/performance-update/README.md) |
 
 ## Model Conversion and Deployment Route
 
@@ -78,7 +93,7 @@ The recorded export toolchain uses Ultralytics 8.3.157, ONNX 1.16.1, opset 19, o
 
 The actual TFLite output list places mask prototypes before detection data. The corrected generator identifies the roles from tensor dimensions instead of assuming an output index. It checks INT8 types, the class/coefficient relationship, square prototypes and the upstream wrapper's size-order constraint before generating the header. The model's outputs remain in their original order.
 
-The project adapts the postprocessing interface and integrates it with the application. Non-maximum suppression and mask-reconstruction kernels retain their ST upstream implementations.
+Stages 1–8 integrated ST's non-maximum suppression and mask reconstruction and corrected the output mapping. Stage 9 adds the small-person score rule before suppression and keeps the original confidence for each retained box. [Deployed postprocessor](firmware/small_person_1/Middlewares/stm32-vision-models-postprocessing/lib_vision_models_pp/Src/iseg_pp_yolov8.c)
 
 ## Engineering Corrections in the Deployment Path
 
@@ -92,9 +107,9 @@ The project adapts the postprocessing interface and integrates it with the appli
 
 The local generation script produces model code and allocation reports. Runtime measurements come from the later board tests. The image-packaging change concerns header and alignment handling.
 
-## On-Board Application and Communication
+## Baseline application and communication
 
-The production firmware uses a **bare-metal main loop with camera interrupt callbacks**. It combines continuous display capture, a snapshot for model input, buffer/cache maintenance, synchronous inference, ST segmentation postprocessing, region-state updates, UART output and display updates.
+The baseline firmware uses a **bare-metal main loop with camera interrupt callbacks**. It combines continuous display capture, a snapshot for model input, buffer/cache maintenance, synchronous inference, ST segmentation postprocessing, region-state updates, UART output and display updates.
 
 | Function | Implementation |
 | --- | --- |
@@ -111,7 +126,8 @@ The UART `mask_pixels` field is a nonzero count from a 64 × 64 mask, not transm
 
 | Entry point | Purpose |
 | --- | --- |
-| [main.c](firmware/Application/STM32N6570-DK/Src/main.c) | Main application flow, UART records, timing and failure handling |
+| [Demonstration firmware](firmware/small_person_1/) | Stage 9 camera, display, region decisions and postprocessing, including source hashes and the rebuild entry point |
+| [Earlier main.c](firmware/Application/STM32N6570-DK/Src/main.c) | Earlier application flow, UART records, timing and failure handling |
 | [app_camerapipeline.c](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c) | Camera capture and completion handling |
 | [project_region_event.h](firmware/Application/STM32N6570-DK/Inc/project_region_event.h) | Person-region state transitions and invalid-state handling |
 | [app_config.h](firmware/Application/STM32N6570-DK/Inc/app_config.h) | Application and postprocessing configuration |
@@ -134,7 +150,7 @@ The pretrained model, drivers, runtime and core segmentation postprocessing reta
 
 The follow-up [STM32N6 Voice-Guided Object Finder](https://github.com/fan-gu-hao/stm32n6-voice-object-finder) extends this development experience with audio capture, custom keyword spotting, INT8 deployment and FreeRTOS coordination of two models. Each project retains its own model versions and measured results.
 
-## Verification and Experimental Results
+## Original A1–A5 verification and experiments
 
 | Stage | Work and results | Report |
 | --- | --- | --- |
@@ -151,3 +167,7 @@ The follow-up [STM32N6 Voice-Guided Object Finder](https://github.com/fan-gu-hao
 - **A3:** Model execution and full camera-cycle timing have different boundaries. The latter includes capture, postprocessing, display and logging; the model timing includes hardware, hybrid and software execution blocks.
 - **A4:** A/B mean inference times are 48.6079/48.5992 ms. The approximately 0.02% difference is not a demonstrated speedup. RAM figures describe compiler allocation, not whole-board peak runtime memory. Configuration B remains an experiment; the production camera firmware retains the original configuration. Byte equality is relative to the original N6 outputs, not PC INT8 outputs.
 - **A5:** The first long run's sequence discontinuity and failed check are retained, with its cause still undetermined. The fresh-boot retest passed. The capture-timeout test uses software fault injection to check invalid-state indication, stale-box removal and stopped result publication; production firmware was restored afterward.
+
+## Technical focus
+
+Edge Computing · MCU-Class AI · Embedded AI · STM32N6570-DK · Cortex-M55 · Neural-ART NPU · YOLOv8n-seg · PyTorch · ONNX · onnx2tf · TensorFlow SavedModel · TFLite · Per-channel INT8 quantization · ST Model Zoo adaptation · C firmware · Camera / LCD · UART · Linker sections · External memory · Flash boot

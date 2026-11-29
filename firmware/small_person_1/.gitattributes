@@ -1,0 +1,3 @@
+# Preserve the exact bytes verified against the firmware source manifest.
+Application/** -text
+Middlewares/** -text

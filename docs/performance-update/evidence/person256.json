@@ -1,0 +1,112 @@
+{
+  "images": 256,
+  "model_sha256": {
+    "old": "312ea45821140094d6a637d11f2e7daf1c8eb3e9ad5f93b8ed6c595128eaec2e",
+    "current": "dffef29f294eea3b113257215796e6c8c51bc67964040c2410c4ddb452c667ce",
+    "st": "3316733125a5fb85d66ed33993627b5d293b3baceb348b137132071ca365ebd6"
+  },
+  "rgb_sha256": "b6c3bd81fc421c2e9d63c7a98a7c1c28c5c54bdd648dcbe0a0230faeb25e7532",
+  "results": {
+    "old/normal": {
+      "tp": 189,
+      "fp": 42,
+      "fn": 195,
+      "precision": 0.8181818181818182,
+      "recall": 0.4921875,
+      "small": [
+        42,
+        210
+      ],
+      "crowded": [
+        61,
+        186
+      ],
+      "mask_iou": 0.7559358476569982
+    },
+    "old/small": {
+      "tp": 202,
+      "fp": 58,
+      "fn": 182,
+      "precision": 0.7769230769230769,
+      "recall": 0.5260416666666666,
+      "small": [
+        54,
+        210
+      ],
+      "crowded": [
+        70,
+        186
+      ],
+      "mask_iou": 0.7466132535844543
+    },
+    "current/normal": {
+      "tp": 192,
+      "fp": 41,
+      "fn": 192,
+      "precision": 0.8240343347639485,
+      "recall": 0.5,
+      "small": [
+        45,
+        210
+      ],
+      "crowded": [
+        63,
+        186
+      ],
+      "mask_iou": 0.7553128192090623
+    },
+    "current/small": {
+      "tp": 200,
+      "fp": 62,
+      "fn": 184,
+      "precision": 0.7633587786259542,
+      "recall": 0.5208333333333334,
+      "small": [
+        53,
+        210
+      ],
+      "crowded": [
+        68,
+        186
+      ],
+      "mask_iou": 0.7469340738916774
+    },
+    "st/normal": {
+      "tp": 192,
+      "fp": 54,
+      "fn": 192,
+      "precision": 0.7804878048780488,
+      "recall": 0.5,
+      "small": [
+        44,
+        210
+      ],
+      "crowded": [
+        61,
+        186
+      ],
+      "mask_iou": 0.7582788643405919
+    },
+    "st/small": {
+      "tp": 199,
+      "fp": 72,
+      "fn": 185,
+      "precision": 0.7343173431734318,
+      "recall": 0.5182291666666666,
+      "small": [
+        51,
+        210
+      ],
+      "crowded": [
+        66,
+        186
+      ],
+      "mask_iou": 0.7510185562083354
+    }
+  },
+  "probes": [
+    467776,
+    58111,
+    257566
+  ]
+}

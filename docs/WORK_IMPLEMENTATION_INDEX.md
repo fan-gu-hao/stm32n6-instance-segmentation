@@ -1,6 +1,6 @@
 # 完整工作與程式索引
 
-本索引以「環境建立 → 原始模型 → 匯出與量化 → 介面修正 → NPU 產碼 → 韌體整合與實板部署」為主軸。先列出從模型到開發板的 17 個開發步驟，再列應用功能、歷史實驗與交付材料；A1～A5 測試放在最後。
+本索引以「環境建立 → 原始模型 → 匯出與量化 → 介面修正 → NPU 產碼 → 韌體整合與實板部署」為主軸。先列出從模型到開發板的 17 個開發步驟，再列應用功能、歷史實驗與交付材料；A1～A5 之後接續展示韌體與同板比較。
 
 ## 從模型到實板的 17 個開發步驟
 
@@ -297,6 +297,12 @@
 在隔離副本第 50 幀模擬擷取完成通知逾時，確認失效回報、清除舊框及停止發布；觀察至少十秒，再還原正式映像、讀回核對並確認畫面與偵測。
 
 程式：[capture_fault.patch](a5_acceptance_20260919/capture_fault.patch)、[capture_fault.json](a5_acceptance_20260919/capture_fault.json)、[restore_observation.json](a5_acceptance_20260919/restore_observation.json)。
+
+## 階段 9．展示韌體與全類別驗證
+
+1. 用同一份 ONNX 關閉 GPU 委派最佳化，交由 ST 逐通道量化，再用 Neural-ART 編譯。[模型匯出比較](../scripts/compare_segmentation_exports.py)
+2. 啟用硬體雙緩衝、複製跨幀重試與局部疊圖，依可見人物框判定區域，保留進出事件與每千次更新摘要。[展示版主程式](../firmware/small_person_1/Application/STM32N6570-DK/Src/main.c) · [C 後處理](../firmware/small_person_1/Middlewares/stm32-vision-models-postprocessing/lib_vision_models_pp/Src/iseg_pp_yolov8.c)
+3. 在同一塊板、同一套應用下比較三個模型的固定圖推論及單人更新率。在展示版量測多物件與長時間運作，另在電腦上以 5,000 張標註圖驗證全部 80 類。[實測與重建](performance-update/README.md) · [逐類辨識與遮罩結果](performance-update/evidence/coco5000-by-class.csv)
 
 ## 結果判讀邊界
 

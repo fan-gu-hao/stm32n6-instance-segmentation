@@ -18,7 +18,7 @@ MODES = {"baseline": (0, 1), "quiet": (0, 0), "overlap": (1, 0)}
 
 def verify(path, digest):
     if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-        raise ValueError(f"檔案雜湊與 A1 清單不符：{path}")
+        raise ValueError(f"檔案雜湊與來源清單不符：{path}")
 
 
 def restore(repository, source, target, lock):
@@ -47,14 +47,40 @@ def restore(repository, source, target, lock):
         verify(target / relative, digest)
 
 
+def install_firmware(sdk, mode):
+    if mode == "current":
+        release = ROOT / "firmware" / "small_person_1"
+        manifest = json.loads((release / "source-sha256.json").read_text())
+        for name, digest in manifest.items():
+            verify(release / name, digest)
+            target = sdk / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(release / name, target)
+        return
+
+    # 複製此分支的板端來源；固定模型的產碼與簽章設定仍取自 A1。
+    firmware = ROOT / "firmware" / BOARD
+    shutil.copyfile(firmware / "Src/main.c", sdk / BOARD / "Src/main.c")
+    for header in (firmware / "Inc").glob("project_*.h"):
+        shutil.copyfile(header, sdk / BOARD / "Inc" / header.name)
+    config = sdk / BOARD / "Inc/project_perf_config.h"
+    overlap, diagnostics = MODES[mode]
+    values = {"PROJECT_OVERLAP_CAPTURE": overlap, "PROJECT_FRAME_DIAGNOSTICS": diagnostics}
+    lines = config.read_text().splitlines()
+    for key, value in values.items():
+        index, = [i for i, line in enumerate(lines) if line.startswith(f"#define {key} ")]
+        lines[index] = f"#define {key} {value}"
+    config.write_text("\n".join(lines) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="新建的模型工具庫目錄")
     parser.add_argument("--source-zoo", type=Path, default=ROOT / "stm32ai-modelzoo-services",
                         help="原開發環境的模型工具庫，需含已初始化的 STM32N6 子專案")
     parser.add_argument("--runtime", type=Path, help="A1 的 Cortex-M55 執行期函式庫")
-    parser.add_argument("--mode", choices=MODES, default="overlap",
-                        help="baseline 逐幀輸出，quiet 只改輸出，overlap 再啟用取像重疊")
+    parser.add_argument("--mode", choices=(*MODES, "current"), default="overlap",
+                        help="baseline 逐幀輸出，quiet 只改輸出，overlap 使用重疊快照，current 套用已實測的展示版（small_person_1）")
     args = parser.parse_args()
     dest = args.destination.resolve()
     source = args.source_zoo.resolve()
@@ -79,19 +105,7 @@ def main():
         restore("n6", source / SUBMODULE, sdk, locks["n6"])
         (sdk / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(library, sdk / relative)
-        # 複製此分支的板端來源；固定模型的產碼與簽章設定仍取自 A1。
-        firmware = ROOT / "firmware" / BOARD
-        shutil.copyfile(firmware / "Src/main.c", sdk / BOARD / "Src/main.c")
-        for header in (firmware / "Inc").glob("project_*.h"):
-            shutil.copyfile(header, sdk / BOARD / "Inc" / header.name)
-        config = sdk / BOARD / "Inc/project_perf_config.h"
-        overlap, diagnostics = MODES[args.mode]
-        values = {"PROJECT_OVERLAP_CAPTURE": overlap, "PROJECT_FRAME_DIAGNOSTICS": diagnostics}
-        lines = config.read_text().splitlines()
-        for key, value in values.items():
-            index, = [i for i, line in enumerate(lines) if line.startswith(f"#define {key} ")]
-            lines[index] = f"#define {key} {value}"
-        config.write_text("\n".join(lines) + "\n")
+        install_firmware(sdk, args.mode)
         zoo.rename(dest)
     print(f"模式：{args.mode}\n模型工具庫：{dest}\n"
           f"STM32CubeIDE 專案：{dest / SUBMODULE / BOARD / 'STM32CubeIDE'}")

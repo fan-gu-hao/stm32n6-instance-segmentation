@@ -2,21 +2,35 @@
 
 **繁體中文** | [English](README.en.md)
 
-![STM32N6570-DK 實板成果：人物、筆記型電腦、杯子與瓶子的偵測框及分割遮罩](assets/demo/stm32n6-instance-segmentation.jpg)
+STM32N6570-DK 從外部快閃記憶體獨立啟動，在板上擷取影像、辨識 COCO 的 80 類物件，並在螢幕上畫出每個物件的輪廓。展示韌體（`small_person_1`）使用 256 × 256 的 YOLOv8n-seg 與神經網路加速器（NPU）。**單人場景每秒更新 25.112 次，瓶子、杯子、人與桌子同時入鏡時為 22.449 次。**
 
-**實板成果展示：** 辨識人物（person）、筆記型電腦（laptop）、杯子（cup）與瓶子（bottle），在板上螢幕疊加物件框與彩色分割遮罩；人物區域顯示為已佔用（ROI: OCCUPIED）。
+![STM32N6570-DK 顯示人物、筆電、杯子與瓶子的辨識框和分割遮罩](assets/demo/stm32n6-instance-segmentation.jpg)
 
-這是一套**微控制器級的邊緣人工智慧（MCU-class Edge AI）系統**。預訓練 YOLOv8n-seg 經模型匯出、ST 逐通道 INT8 量化與 Neural-ART 編譯後，部署於 STM32N6，由晶片內建的神經網路處理器（NPU）加速推論，協同 Cortex-M55 完成影像處理與應用控制。
+### 攝影機、推論與顯示如何配合
 
-**燒錄完成後，系統從外部快閃記憶體獨立啟動；攝影機擷取、模型推論、分割後處理與螢幕顯示都在板上完成，不依賴雲端服務或電腦代算。** 電腦用於模型處理、開發與燒錄；需要記錄結果時，可透過串列通訊接收板端資料。
+早期逐幀輸出紀錄的循序韌體，單人實測為 7.60 幀／秒。改成取像與推論重疊後達到 20.10 幀／秒，再以硬體雙緩衝及局部疊圖完成目前的展示版。[各版實測與條件](docs/performance-update/README.md#單人韌體演進)
 
-**技術關鍵字：** 邊緣運算（Edge Computing）・微控制器級人工智慧（MCU-class AI）・嵌入式人工智慧（Embedded AI）・STM32N6570-DK・Arm Cortex-M55・神經網路處理器（NPU）・YOLOv8n-seg・ONNX・TensorFlow SavedModel・逐通道 INT8 量化・ST Edge AI／Neural-ART・C 韌體・攝影機擷取（DCMIPP）・後處理介面適配・記憶體配置・快取維護・串列通訊（UART）・獨立開機。
+- **讓相機接著拍下一張。** 相機以硬體雙緩衝持續取像，主程式選取已完成的影格並複製給 NPU。複製若跨過換幀就重試，影格序號與時間戳用來核對判定和顯示用了哪一張圖。
+- **縮短模型運算。** 同一份 ONNX 關閉針對圖形處理器的匯出最佳化，再由 ST 工具逐通道量化及編譯。66 處活化函數的轉換少了 264 個乘法節點。同板固定輸入的推論時間從 48.844 降至 31.517 毫秒。
+- **控制每次更新的工作量。** 遮罩按橫列合併連續區段，更新疊圖時清除前次繪製涉及的區域。人物區域判定採用畫面可見框的底邊中心，進出事件即時回報，效能每 1,000 次更新彙總一次。[實作演進與實機紀錄](docs/performance-update/README.md)
 
-專案完成**模型流程、後處理輸出對應修正、NPU 產碼、執行期整合與實板部署**，並整合結構化串列資料與人物區域事件。首頁以八個階段串起開發與 A1～A5 驗證，詳細量測結果放在頁面最後。
+## 與 ST 官方 YOLOv8n-seg 參考模型比較
 
-**進行中的效能改版**已完成受控模型轉換、50 張影像回歸與四種韌體組態的 Cortex-M55 交叉建置。新版取像使用獨立 192 KiB 暫存區。板端幀率與推論耗時待量測。[改版結果、原始碼與重現指令](docs/performance-update/README.md)
+三份模型採用相同架構、256 × 256 輸入與 80 類、8 位元整數（INT8）量化規格，各自的量化檔可由雜湊識別。板上測試共用同一塊 STM32N6570-DK、相機程式、後處理與顯示設定。固定圖暖機兩次後取 30 次同步推論的平均，單人更新率則各收兩個 1,000 幀視窗。
 
-## 專案目標與完成條件
+| 指標 | 本專案舊模型 | 本專案目前模型 | ST 官方參考模型 |
+|---|---:|---:|---:|
+| 同板純推論時間（毫秒） | 48.844 | **31.517** | 31.719 |
+| 同板單人更新率（幀／秒） | 17.223 | **25.112** | 25.110 |
+| 電腦端 5,000 張、80 類整體精確率 | 75.30% | **74.25%** | 71.70% |
+| 電腦端 5,000 張、80 類整體召回率 | 34.56% | **35.06%** | 35.54% |
+| 電腦端已配對物件的平均遮罩交並比（IoU） | 0.7545 | **0.7550** | 0.7505 |
+
+電腦評分採用展示版的分數門檻，中央裁切後共有 31,652 個可見的逐件標註。與 ST 相比，本專案目前模型少找對 150 個物件，也少了 591 個誤報。多物件場景另以展示版在板上量了 3,000 幀，平均每幀推論 31.503、後處理 5.390、繪製與提交 4.431 毫秒。遮罩分數只平均同類辨識框成功配對的物件。ST 的板端對照涵蓋固定圖及單人場景。三個模型都採用本專案的一般分數門檻 0.25，小人物放寬至 0.20。ST 官方部署範例的一般門檻為 0.50。[ST 量化模型](https://github.com/stm32-hotspot/ultralytics/blob/be7d885c94ed8fafe00f03776e5f9e5fcde61dd1/examples/YOLOv8-STEdgeAI/stedgeai_models/segmentation/yolov8n_256_quant_pc_ii_seg_coco-st.tflite) · [ST 部署範例](https://github.com/STMicroelectronics/stm32ai-modelzoo-services/blob/a07f68a173bb42169e0dea9dbe0ae3a73f9e35a3/instance_segmentation/config_file_examples/deployment_n6_yolov8n_seg_config.yaml) · [80 類逐項成績](docs/performance-update/evidence/coco5000-by-class.csv) · [同板量測方法](docs/performance-update/README.md)
+
+[展示版韌體原始碼](firmware/small_person_1/) · [重建與燒錄](docs/performance-update/README.md#重建展示韌體)
+
+## 系統功能與驗證範圍
 
 - 在板上處理 **256 × 256 RGB** 模型輸入，辨識 **80 類物件**，輸出類別、位置與每個物件的分割遮罩。
 - 串接攝影機擷取、同步推論、分割後處理與 LCD 畫面更新，讓系統從外部快閃記憶體獨立啟動。
@@ -24,9 +38,9 @@
 - 完成模型正確性、完整處理週期、記憶體配置、來源重建與板端穩定性檢查。
 - 保存操作方法、程式修改、工具版本、模型雜湊、實驗結果與失敗紀錄，形成可追溯的公開專案。
 
-## 從環境建立到板端驗收：8 個重點階段
+## 開發流程與實機驗證
 
-以下涵蓋開發、部署及 A1～A5 測試。細部的 17 項開發步驟保留在[完整工作與程式索引](docs/WORK_IMPLEMENTATION_INDEX.md)，各項量測數據與測試範圍列於本頁末段。
+階段 1～8 建立原始系統與 A1～A5 基準。階段 9 接續優化展示韌體，並在相同條件下重測舊模型與 ST 官方模型。[完整工作與程式索引](docs/WORK_IMPLEMENTATION_INDEX.md)
 
 | 階段 | 工作內容 | 程式與紀錄 |
 | --- | --- | --- |
@@ -38,6 +52,7 @@
 | **6．攝影機、串列通訊與人物區域事件** | 整合影像擷取、快取維護、推論、分割顯示、結構化 UART 與人物進出事件；加入分段計時及失效處理，保存串列中斷傳送的歷史實驗與還原紀錄。 | [主程式](firmware/Application/STM32N6570-DK/Src/main.c)、[攝影機流程](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c)、[區域事件](firmware/Application/STM32N6570-DK/Inc/project_region_event.h)、[串列實驗](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
 | **7．A2～A4：模型正確性、效能與記憶體驗證** | **A2**：四張固定輸入、三組模型輸出與 50 張回歸比較；**A3**：攝影機分段計時、重複推論及逐區塊瓶頸分析；**A4**：縮減 NPU RAM 可分配容量，對照記憶體、時間與輸出一致性。 | [A2 正確性](docs/a2_validation_20260918/README.md)、[A3 效能](docs/a3_performance_20260918/README.md)、[A4 記憶體](docs/a4_memory_20260918/README.md) |
 | **8．A1、A5：來源重建與板端運作驗收** | **A1**：固定來源、修補與相依檔，完成還原核對、既有環境乾淨重建及燒錄讀回；**A5**：三次冷啟動、人物進出、30 分鐘長測重測、模擬擷取逾時與正式韌體恢復，保存失敗紀錄及交付索引。 | [A1 重建](docs/a1_reproducible_20260918/README.md)、[A5 驗收](docs/a5_acceptance_20260919/README.md)、[交付索引](docs/a5_acceptance_20260919/DELIVERY.md) |
+| **9．展示韌體與 ST 同板比較** | 重新匯出量化模型，導入硬體雙緩衝取像、局部疊圖及可見人物框判定。驗證單人與多物件幀率、30 分鐘連續運作、固定圖板端輸出，以及電腦端 5,000 張全類別辨識。 | [階段 9 實作與實測](docs/performance-update/README.md) |
 
 ## 模型轉換與產碼路線
 
@@ -83,7 +98,7 @@ flowchart TD
 | 偵測資料 | `1 × 116 × 1344` | 4 個框座標＋80 個類別分數＋32 個遮罩係數 |
 | 遮罩原型 | `1 × 64 × 64 × 32` | 與物件遮罩係數組合，重建各物件遮罩 |
 
-實際 TFLite 的輸出列表是**遮罩原型在前、偵測資料在後**。本專案修改設定產生器，以形狀判斷輸出角色，將尺度、零點與後處理設定正確配對；模型本體輸出順序維持原樣。非極大值抑制（NMS）與遮罩重建核心沿用 ST 實作，專案完成其輸出介面修正、參數檢查與板端整合。
+實際 TFLite 的輸出列表是**遮罩原型在前、偵測資料在後**。本專案修改設定產生器，以形狀判斷輸出角色，將尺度、零點與後處理設定正確配對；模型本體輸出順序維持原樣。前八階段沿用 ST 的非極大值抑制（NMS）與遮罩重建，並修正輸出介面。階段 9 在抑制重疊框前加入小人物分數規則，保留候選框的原始分數。[展示版後處理](firmware/small_person_1/Middlewares/stm32-vision-models-postprocessing/lib_vision_models_pp/Src/iseg_pp_yolov8.c)
 
 ## 實際解決的工具與部署整合問題
 
@@ -95,9 +110,9 @@ flowchart TD
 | 模型命令與後處理暫存需放入指定區段 | 整合命令資料的 `.flash_blob` 與後處理工作區的 `.psram_bss`，核對連結布局 | [連結腳本](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld)、[組態](firmware/Application/STM32N6570-DK/STM32CubeIDE/.cproject) |
 | 應用映像需符合開機標頭與對齊要求 | 修正映像產生命令的 `-of 0x80000000` 與 `-align` 參數，完成封裝與實板部署 | [映像修補](patches/instance_segmentation_signing_alignment.patch) |
 
-## 部署後的應用程式整合
+## 基準韌體的應用程式整合
 
-正式韌體使用**單一主迴圈與攝影機中斷回呼**，完成影像擷取、同步推論、分割後處理、區域狀態、串列輸出與畫面更新。
+階段 1～8 的基準韌體使用**單一主迴圈與攝影機中斷回呼**，完成影像擷取、同步推論、分割後處理、區域狀態、串列輸出與畫面更新。
 
 | 功能 | 實作內容 | 程式 |
 | --- | --- | --- |
@@ -114,7 +129,8 @@ flowchart TD
 - [完整工作與程式索引](docs/WORK_IMPLEMENTATION_INDEX.md)：逐項對應開發工作、修改與結果。
 - [工程流程與實作說明](docs/engineering-workflow.md)：模型轉換、介面與部署脈絡。
 - [操作腳本](scripts/)與[模型／部署設定](configs/)：電腦推論、標頭檢查、本機產碼與部署入口。
-- [核心韌體](firmware/)、[應用設定](firmware/Application/STM32N6570-DK/Inc/app_config.h)與[模型工具庫修改](tools/model_zoo_overrides/)：應用程式與工具適配來源。
+- 階段 9 的取像、顯示、區域事件與後處理可從[展示版韌體目錄](firmware/small_person_1/)查閱。
+- [早期韌體](firmware/Application/)、[應用設定](firmware/Application/STM32N6570-DK/Inc/app_config.h)與[模型工具庫修改](tools/model_zoo_overrides/)：應用程式與工具適配來源。
 - [來源對照](docs/PUBLIC_SOURCE_MAP.md)、[固定修補與相依紀錄](patches/a1_source_20260918/)及[交付索引](docs/a5_acceptance_20260919/DELIVERY.md)：來源版本、還原材料與燒錄產物位置。
 - [歷史程式與補充資料](docs/publication_supplement_20261113/README.md)：串列中斷實驗、數值分析、產碼報告及原始日誌。
 
@@ -130,7 +146,7 @@ flowchart TD
 
 後續[雙模型語音找物作品](https://github.com/fan-gu-hao/stm32n6-voice-object-finder)延續本作品的視覺部署經驗，再加入收音、客製關鍵字模型與 FreeRTOS 雙模型協作；各作品保存各自模型與量測版本。
 
-## 最後：測試、量測與驗收結果
+## 原始 A1～A5 測試、量測與驗收結果
 
 | 階段 | 方法與主要結果 | 完整紀錄 |
 | --- | --- | --- |
@@ -149,3 +165,7 @@ flowchart TD
 - **A4 配置與時間：** RAM 數字來自編譯器配置報告。A／B 平均推論 **48.6079／48.5992 毫秒**，差異約 **0.02%**，未據此宣稱明確加速；正式攝影機韌體維持原配置，B 保留為實驗版本。
 - **A5 長測與故障：** 首次長測的序號不連續與未通過判定仍保留，根因未確定；後續從新開機同步的 30 分鐘重測通過。逾時驗收使用軟體故障注入，測試後已恢復正式 A1 韌體。
 - **公開重現材料：** 部分臨時終端測試尚未保存為成套操作腳本；完整模型、原始張量、SDK、函式庫與可燒錄映像依來源及雜湊索引準備，儲存庫尚未提供完整離線建置套件。
+
+## 技術關鍵字
+
+邊緣運算（Edge Computing）・微控制器級人工智慧（MCU-class AI）・嵌入式人工智慧（Embedded AI）・STM32N6570-DK・Arm Cortex-M55・神經網路處理器（NPU）・YOLOv8n-seg・ONNX・TensorFlow SavedModel・逐通道 INT8 量化・ST Edge AI／Neural-ART・C 韌體・攝影機擷取（DCMIPP）・後處理介面適配・記憶體配置・快取維護・串列通訊（UART）・獨立開機。

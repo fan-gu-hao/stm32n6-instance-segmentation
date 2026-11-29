@@ -4,7 +4,9 @@
 firmware 保留應用程式的相對路徑；完整建置仍需固定版本的上游工程與相依套件。
 來源固定與重建證據見 a1_reproducible_20260918。
 
-原專案提交：25c86c920a6dd0ddf881014a163c9f456e845a27
+目前的展示韌體（`small_person_1`）在既有流程之後加入階段 9。其取像、疊圖與後處理程式保留上游的相對路徑，準備工具可將 11 份實測來源套回 A1 基底。[展示版程式索引](../firmware/small_person_1/README.md) · [重建方式與三模型對照](performance-update/README.md)
+
+下表列出早期整合的路徑，原開發專案提交為 `25c86c920a6dd0ddf881014a163c9f456e845a27`。可在[引入重疊取像前的公開版本](https://github.com/fan-gu-hao/stm32n6-instance-segmentation/tree/aabce8fe749da63fe6b19d4a2542c48cc9f3e77a/firmware)查閱該版韌體。
 
 | 可閱讀檔案 | 原專案位置 |
 | --- | --- |

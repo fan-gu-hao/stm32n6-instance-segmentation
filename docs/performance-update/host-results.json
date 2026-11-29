@@ -277,7 +277,136 @@
       }
     }
   },
-  "board_measurements": null,
+  "board_measurements": {
+    "source": "operator serial transcript, STM32N6570-DK, one person",
+    "snapshot_overlap_clean_scene": [
+      "PERF,102,1101,103,1102,1000,49753,62,40,41,43,44,524,11463,1737,31533,1538,22,2838"
+    ],
+    "hardware_double_buffer": [
+      "CAMERA_MODE,hw_double",
+      "CAMERA_WINDOW,1135,52",
+      "PERF,127,1126,154,1288,1000,37694,39,64,66,66,70,246,89,1761,31529,1549,14,2422"
+    ],
+    "roi_fresh_1": [
+      "PIPELINE,revision=roi_fresh_1",
+      "CAMERA_MODE,hw_double",
+      "FIRST_RESULT,objects=0,roi_people=0,inference_ms=32",
+      "EVENT,9,ENTER,1",
+      "ROI_WINDOW,1000,842,1000,1000,0,21,1561",
+      "CAMERA_WINDOW,1184,37",
+      "PERF,122,1121,154,1336,1000,39340,48,56,57,58,59,229,1599,1749,31555,1498,0,2601"
+    ],
+    "small_person_1": [
+      "PIPELINE,revision=small_person_1",
+      "CAMERA_MODE,hw_double",
+      "FIRST_RESULT,objects=0,roi_people=0,inference_ms=32",
+      "EVENT,9,ENTER,1",
+      "ROI_WINDOW,1000,760,1000,1000,0,20,1723",
+      "CAMERA_WINDOW,1191,84",
+      "SMALL_WINDOW,0,0",
+      "PERF,118,1117,153,1343,1000,39551,49,55,58,57,61,363,1807,1841,31475,1631,0,2319"
+    ],
+    "small_person_1_far": [
+      "ROI_WINDOW,1000,1000,1000,1000,0,22,1228",
+      "CAMERA_WINDOW,1207,28",
+      "SMALL_WINDOW,0,0",
+      "PERF,15133,16132,18705,19911,1000,40069,45,58,60,60,62,475,1256,1753,31540,2680,0,2265"
+    ]
+  },
+  "operator_live_endurance": {
+    "source": "operator Ubuntu serial collection, accept-live-VSqWxc/live.log; operator-provided console summary",
+    "scope": "small_person_1, measurement window summaries; no per-frame ground truth",
+    "minutes_rounded": 30.1,
+    "windows": 47,
+    "samples_per_window": 1000,
+    "samples": 47000,
+    "aggregate_updates_per_second": 26.003,
+    "average_inference_ms": 31.517,
+    "worst_window_update_p95_ms": 47,
+    "worst_window_capture_complete_to_display_submit_p95_ms": 60,
+    "window_updates_per_second_as_printed": [
+      24.311, 24.526, 25.285, 25.704, 26.883, 27.127, 27.331, 27.666, 27.671, 27.642,
+      27.656, 27.189, 25.776, 25.832, 25.833, 25.815, 25.815, 25.834, 25.840, 25.838,
+      25.834, 25.804, 25.825, 25.796, 25.793, 25.842, 25.837, 25.850, 25.850, 25.849,
+      25.861, 25.871, 25.862, 25.840, 25.846, 25.852, 25.849, 25.853, 25.845, 25.844,
+      25.842, 25.846, 25.826, 25.818, 25.760, 25.692, 25.848
+    ]
+  },
+  "operator_three_models_same_board": {
+    "source": "operator Ubuntu console, accept-v1/boards-vuv5ggmc/flash-pz1n272a",
+    "board": "STM32N6570-DK",
+    "application": "common small_person_1 capture, postprocessing and display with validation before camera start",
+    "clocks_hz": {"cpu": 800000000, "npu": 1000000000, "hclk": 200000000},
+    "fixed_input": {"image": 467776, "warmup": 2, "timed_sync_model_calls": 30},
+    "camera_samples_per_window": 1000,
+    "probe_image_ids": [467776, 58111, 257566],
+    "rows": {
+      "old": {"mean_inference_ms": 48.844, "aggregate_updates_per_second": 17.223, "window_updates_per_second": [17.223, 17.223], "window_visible": [1000, 1000], "window_update_p95_ms": [65, 65], "window_display_submit_age_p95_ms": [79, 80], "board_tp_fp_fn": [[0, 0, 0], [0, 0, 0], [3, 1, 5]], "pc_tp_fp_fn": [[0, 0, 0], [0, 0, 0], [3, 1, 5]]},
+      "current": {"mean_inference_ms": 31.517, "aggregate_updates_per_second": 25.112, "window_updates_per_second": [25.079, 25.146], "window_visible": [1000, 1000], "window_update_p95_ms": [48, 48], "window_display_submit_age_p95_ms": [57, 57], "board_tp_fp_fn": [[0, 0, 0], [0, 0, 0], [3, 2, 5]], "pc_tp_fp_fn": [[0, 0, 0], [0, 0, 0], [3, 2, 5]]},
+      "st": {"mean_inference_ms": 31.719, "aggregate_updates_per_second": 25.110, "window_updates_per_second": [25.100, 25.121], "window_visible": [1000, 1000], "window_update_p95_ms": [45, 48], "window_display_submit_age_p95_ms": [60, 57], "board_tp_fp_fn": [[0, 0, 0], [0, 0, 0], [4, 2, 4]], "pc_tp_fp_fn": [[0, 0, 0], [0, 0, 0], [4, 3, 4]]}
+    },
+    "current_minus_st_as_reported": {"mean_inference_ms": -0.203, "percent_of_st": -0.64},
+    "comparison_unit": "one model and one image; sorted person boxes and scores rounded to 6 decimal places, all mask bytes compared",
+    "same_board_outputs_postprocess_matches_out_of_9": 7,
+    "full_pc_vs_board_person_results_match_out_of_9": 6,
+    "positive_probe_detail": {
+      "source": "operator Ubuntu offline replay of the saved tensors and final detections from the same board run",
+      "image_id": 257566,
+      "visible_person_annotations": 8,
+      "matching": "one-to-one person predictions with box IoU >= 0.5, maximizing pair count then total IoU",
+      "box_units": "maximum absolute edge displacement on the 256 x 256 input",
+      "mask_units": "sum of differing cells across matched 64 x 64 masks",
+      "columns": ["paired", "unpaired_left", "unpaired_right", "max_edge_px", "max_score_delta", "mask_cells_different"],
+      "board_final_vs_pc_postprocessing_of_board_outputs": {
+        "old": [4, 0, 0, 0, 0, 7],
+        "current": [5, 0, 0, 2.44722, 0, 10],
+        "st": [6, 0, 0, 0, 0, 0]
+      },
+      "board_model_outputs_vs_pc_model_outputs_with_common_pc_postprocessing": {
+        "old": [4, 0, 0, 2.44722, 0.0573567, 28],
+        "current": [5, 0, 0, 4.89444, 0.0382378, 41],
+        "st": [6, 0, 1, 2.56257, 0.1001, 51]
+      }
+    },
+    "restored_product_first_1000_updates_per_second": 24.959
+  },
+  "operator_pc_threshold_sweep": {
+    "images": 50,
+    "people": 59,
+    "model": "local optimized 256x256 INT8 TFLite",
+    "results": [
+      {"confidence": 0.25, "tp": 39, "fp": 4, "fn": 20, "small_matched_total": [2, 9], "crowded_matched_total": [14, 30]},
+      {"confidence": 0.20, "tp": 43, "fp": 11, "fn": 16, "small_matched_total": [5, 9], "crowded_matched_total": [18, 30]},
+      {"confidence": 0.15, "tp": 44, "fp": 13, "fn": 15, "small_matched_total": [5, 9], "crowded_matched_total": [19, 30]},
+      {"run": "small-person-g7850fhc", "confidence": 0.25, "small_person_confidence": 0.20, "visible_height_lt_px": 64, "tp": 44, "fp": 8, "fn": 15, "small_matched_total": [5, 9], "crowded_matched_total": [18, 30]}
+    ]
+  },
+  "operator_holdout_256": {
+    "source": "operator Ubuntu accuracy.log; INT8 TFLite on CPU and native build of C postprocessing",
+    "dataset": "COCO val2017; 256 images by sorted SHA-256 of n6-accept-1/<image_id>; no image containing a crowd-labelled person",
+    "annotations_sha256": "e8c7f7908f1d7278341fae127d0da654f102f11bd7b21d8aeefa635b8c810b6f",
+    "small_definition": "visible ground-truth person height after the centered square crop < 64/256; each person tested independently",
+    "crowded_definition": "at least five visible annotated people in crop",
+    "matching": "one-to-one box IoU >= 0.5; mask IoU only over matched people",
+    "models": {"old": "312ea45821140094d6a637d11f2e7daf1c8eb3e9ad5f93b8ed6c595128eaec2e", "current": "dffef29f294eea3b113257215796e6c8c51bc67964040c2410c4ddb452c667ce", "st": "3316733125a5fb85d66ed33993627b5d293b3baceb348b137132071ca365ebd6"},
+    "probe_images": [467776, 58111, 257566],
+    "results": [
+      {"model": "old", "policy": "normal", "tp": 189, "fp": 42, "fn": 195, "small_matched_total": [42, 210], "crowded_matched_total": [61, 186], "mean_matched_mask_iou": 0.7559358476569982},
+      {"model": "old", "policy": "small", "tp": 202, "fp": 58, "fn": 182, "small_matched_total": [54, 210], "crowded_matched_total": [70, 186], "mean_matched_mask_iou": 0.7466132535844543},
+      {"model": "current", "policy": "normal", "tp": 192, "fp": 41, "fn": 192, "small_matched_total": [45, 210], "crowded_matched_total": [63, 186], "mean_matched_mask_iou": 0.7553128192090623},
+      {"model": "current", "policy": "small", "tp": 200, "fp": 62, "fn": 184, "small_matched_total": [53, 210], "crowded_matched_total": [68, 186], "mean_matched_mask_iou": 0.7469340738916774},
+      {"model": "st", "policy": "normal", "tp": 192, "fp": 54, "fn": 192, "small_matched_total": [44, 210], "crowded_matched_total": [61, 186], "mean_matched_mask_iou": 0.7582788643405919},
+      {"model": "st", "policy": "small", "tp": 199, "fp": 72, "fn": 185, "small_matched_total": [51, 210], "crowded_matched_total": [66, 186], "mean_matched_mask_iou": 0.7510185562083354}
+    ]
+  },
+  "small_person_c_replay": {
+    "model_sha256": "3316733125a5fb85d66ed33993627b5d293b3baceb348b137132071ca365ebd6",
+    "model": "ST reference, 256x256 INT8",
+    "target": "host CPU, C postprocessor, 50 fixed images",
+    "roi_fresh_score_policy": {"tp": 40, "fp": 11, "fn": 19},
+    "small_person_1": {"tp": 43, "fp": 14, "fn": 16, "small_matched_total": [4, 9], "crowded_matched_total": [17, 30]},
+    "small_person_1_board_window": {"$ref": "#/board_measurements/small_person_1"}
+  },
   "float_output_comparison": {
     "(1, 116, 1344)": {
       "max_abs": 0,

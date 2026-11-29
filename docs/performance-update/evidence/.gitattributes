@@ -1,0 +1,5 @@
+# Preserve the original device logs and evaluation files, including CSV line endings.
+*.csv -text
+*.log -text
+*.json -text
+*.sha256 -text

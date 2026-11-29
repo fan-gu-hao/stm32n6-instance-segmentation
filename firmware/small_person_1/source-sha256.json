@@ -1,0 +1,13 @@
+{
+  "Application/STM32N6570-DK/Inc/project_camera_slots.h": "aece8a9365fafb3163cfa711e5c1b87fe1c87fee1e049b4c78b3b11a6e05275a",
+  "Application/STM32N6570-DK/Inc/project_hw_capture.h": "46a6a87e346c72ea2e55b90381529fcb38bf5ee0859f3d0da15623a02338b60d",
+  "Application/STM32N6570-DK/Inc/project_overlay_damage.h": "68f86d1d5d5aa89a32190dba00a3769aaf9c594c4e0c42854f0838538f9e9a21",
+  "Application/STM32N6570-DK/Inc/project_perf_config.h": "eed47aa27fdc39cb8f32bcac6bec171825aa0830a21c56d988f81cbc62e7001a",
+  "Application/STM32N6570-DK/Inc/project_perf_window.h": "2bfa49b82cde69080c4e6bab0d85aa952d62c08135665f7efa8919a0a1a73260",
+  "Application/STM32N6570-DK/Inc/project_person_score.h": "4a44562774eff74448b0bd4b49bf3650ec9a209f7cbb238b0c274b4f1601dbec",
+  "Application/STM32N6570-DK/Inc/project_region_event.h": "1abceb3e7b6a801520bd3b1c81f1475770b584497d7c17df75d0bae94fe087c9",
+  "Application/STM32N6570-DK/STM32CubeIDE/.cproject": "b6b39e94f99745eb671f093ef94eed2904087d124e680628d12d741663fa4da6",
+  "Application/STM32N6570-DK/Src/app_camerapipeline.c": "e432d245e5761db3e09afec3fe5790786530c46cd533358a9424d1f9693f54f2",
+  "Application/STM32N6570-DK/Src/main.c": "96340035d39c224196c1217e9b59575da640c4451bfba179de23fefa12a02b85",
+  "Middlewares/stm32-vision-models-postprocessing/lib_vision_models_pp/Src/iseg_pp_yolov8.c": "ee31381c2838fba359e0013073930a9909e430ed1e500f8a7c8206d36c747525"
+}
