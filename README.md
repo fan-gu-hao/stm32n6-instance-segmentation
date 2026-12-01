@@ -6,11 +6,9 @@
 
 把鏡頭對準桌上的筆電、杯子或走進畫面的人，螢幕會為辨識到的物件標上名稱、畫框標出位置，並用彩色遮罩描出各自的外形。如果同時辨識到兩個杯子，每個杯子都有自己的框和遮罩，這就是**實例分割（Instance Segmentation）**。韌體也能判斷畫面中的指定區域是否有人，並在區域從無人變成有人、或恢復無人時，透過串列埠回報進入或離開事件。
 
-攝影機同時提供兩路影像。一路持續更新螢幕背景，另一路產生 **256 × 256 彩色影像（RGB）**，交給晶片內建的神經網路加速器（NPU）執行 **YOLOv8n-seg**。模型經過 8 位元整數量化（INT8），可辨識 COCO 資料集的 **80 類物件**。相機拍攝下一幀時，加速器可以同時辨識已擷取的影像。同一批測試影像也分別交給電腦上的浮點模型、量化模型與板上的量化模型，以檢查轉換及部署對辨識結果的影響。
+攝影機同時提供兩路影像。一路持續更新螢幕背景，另一路產生 **256 × 256 彩色影像（RGB）**，交給晶片內建的神經網路加速器（NPU）執行 **YOLOv8n-seg**。模型經過 8 位元整數量化（INT8），可辨識 COCO 資料集的 **80 類物件**。相機拍攝下一幀時，加速器可以同時辨識已擷取的影像。同一批測試影像也分別交給電腦上的浮點模型、量化模型與板上的量化模型，以檢查轉換及部署對辨識結果的影響。[模型量化上板後的辨識準確度](#模型量化上板後的辨識準確度)
 
 單人實測時，展示版（`small_person_1`）的**相機背景預覽為 30.11 幀／秒**。前景的框與遮罩則隨每輪辨識結果更新。另一次 **30.1 分鐘**的板上長測共更新 **47,000 次**辨識結果，**平均 26.003 次／秒**，最快的一組連續 1,000 次更新達 **27.671 次／秒**。[板上量測方法與紀錄](docs/performance-update/README.md#單人場景與持續運作)
-
-[模型量化上板後的辨識準確度（A2）](#a2-模型量化上板後的辨識準確度) · [原始單人辨識每秒只有 8.066 次，時間花在哪裡（A3）](#a3-原始韌體的瓶頸與改版原因)
 
 ![STM32N6570-DK 顯示人物、筆電、杯子與瓶子的辨識框和分割遮罩](assets/demo/stm32n6-instance-segmentation.jpg)
 
@@ -43,7 +41,7 @@
 
 交接時，FSBL 暫停系統計時中斷（SysTick）並停用啟動階段的快取。它保存中斷遮罩（PRIMASK），暫時遮蔽一般中斷，切換向量表，清除舊的堆疊下限（MSPLIM）並載入應用堆疊，最後恢復原中斷遮罩並跳轉。[交接程式](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261)
 
-展示版接手後，將中央處理器設為 800 MHz、NPU 設為 1 GHz、主要周邊匯流排（HCLK）設為 200 MHz。原始 A5 驗收另做了三次斷電冷開機，每次觀察約 30 秒串列輸出，三次均確認螢幕影像持續更新。[展示版時脈](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [三次冷開機紀錄](docs/a5_acceptance_20260919/cold_boots.json)
+展示版接手後，將中央處理器設為 800 MHz、NPU 設為 1 GHz、主要周邊匯流排（HCLK）設為 200 MHz。原始韌體的開機驗收包含三次斷電冷開機，每次觀察約 30 秒串列輸出，三次均確認螢幕影像持續更新。[展示版時脈](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [三次冷開機紀錄](docs/a5_acceptance_20260919/cold_boots.json)
 
 </details>
 
@@ -51,67 +49,18 @@
 
 ## 開發流程與實機驗證
 
-### A2 模型量化上板後的辨識準確度
+### 建立電腦上的辨識基準
 
-把同一張圖交給三個版本，便能分兩步看出差異。先比電腦上的浮點模型（FP32 TFLite）與 8 位元整數模型（INT8 TFLite），看量化後的變化。再比電腦與 STM32N6 上的同一個量化模型，看編譯上板後的變化。三組使用相同的 256 × 256 RGB 像素，分別依輸入型別編碼。模型原始輸出都交由同一套電腦後處理產生框與遮罩。
+先在 Ubuntu 電腦上執行原始 YOLOv8n-seg 浮點模型。用測試照片核對輸出的框與遮罩，再接上攝影機，確認實際畫面也能顯示辨識結果。這份電腦基準提供了比較起點，後續才能分辨量化與編譯上板各自帶來的差異。[電腦上的原始模型與測試影像](docs/pc_baseline.md)
 
-先用 4 張固定圖核對原始輸出、框與遮罩，再用 **50 張圖、59 個可見人物標註**評分。25 張有人、25 張無人。人物預測框與人工標註框的交並比（IoU）至少為 0.5 才算找對，每個標註最多配對一次。
+### 模型轉換與產碼路線
 
-| 執行版本 | 找對 | 誤報 | 漏檢 | 人物精確率 | 人物召回率 |
-|---|---:|---:|---:|---:|---:|
-| 電腦浮點模型（FP32） | 41 | 8 | 18 | 83.7% | 69.5% |
-| 電腦量化模型（INT8） | 41 | 6 | 18 | 87.2% | 69.5% |
-| STM32N6 量化模型（INT8） | **40** | **6** | **19** | **87.0%** | **67.8%** |
+把電腦模型搬到 STM32N6，要先匯出運算圖，再把部署用模型編譯給神經網路加速器（NPU）。原始 PyTorch 模型先匯出為 ONNX，再轉為 TensorFlow SavedModel。ST 的量化工具使用四張 COCO8-seg 校正影像，產生逐通道 8 位元整數模型（INT8 TFLite）。ST 編譯器讀入這份模型後，建立第二份供編譯用的內部 ONNX，安排運算和記憶體，產出模型程式、權重與執行命令。 浮點版 TFLite 留在電腦作為參照，板上使用 ST 從 SavedModel 量化出的版本。
 
-**在這 59 個人物標註中，量化後找對的人數持平，編譯上板後比電腦量化版少找對 1 人。** 另把電腦與板端的預測互相比對，45 個配對人物框的平均交並比為 **0.961**，對應遮罩為 **0.959**。[A2 測試方法](docs/a2_validation_20260918/README.md) · [逐張配對與評分](docs/a2_validation_20260918/regression50/evaluation.json)
+將這些產物接進韌體後，攝影機提供 256 × 256 彩色影像，後處理程式把模型的兩組輸出還原成物件框與遮罩，螢幕才有可顯示的辨識結果。應用程式、啟動映像與模型資料燒入外部快閃記憶體後，便能讓同一塊板子獨立開機，接受後續的固定圖與相機測試。
 
-階段 9 重新匯出模型時，沿用這 50 張圖比對兩種浮點匯出設定，偵測與遮罩原型輸出在每張圖上都逐元素相同。展示版的 **80 類**精確率與召回率另外使用 **5,000 張驗證圖**在電腦評分。[重新匯出比對](docs/performance-update/README.md#模型結果) · [80 類逐項成績](docs/performance-update/evidence/coco5000-by-class.csv)
-
-### A3 原始韌體的瓶頸與改版原因
-
-原始韌體逐幀取像、推論、繪圖並輸出串列紀錄。A3 在無人與單人場景各量 **1,000 個完整辨識週期**。相機背景預覽設定均為 **30 幀／秒**，這輪沒有獨立的背景幀數紀錄。
-
-| 原始韌體的板端量測 | 無人 | 單人 |
-|---|---:|---:|
-| 等待相機取像（毫秒／次） | 39.000 | **50.636** |
-| 模型推論（毫秒／次） | 49.055 | **49.056** |
-| 分割後處理（毫秒／次） | 0.456 | 2.813 |
-| 串列結果、事件與效能紀錄（毫秒／次） | 7.091 | 13.942 |
-| 繪製與提交顯示（毫秒／次） | 3.027 | 6.260 |
-| **完整辨識週期（毫秒／次）** | **99.539** | **123.971** |
-| **辨識更新率（次／秒）** | **10.046** | **8.066** |
-
-**單人時，等相機與跑模型合計 99.692 毫秒，占完整週期的 80.4%。** 每秒更新 25 次的時間預算是每次 **40 毫秒**。即使把取像等待完全重疊，舊模型光是推論就要約 49 毫秒。這是新版同時改模型與韌體的原因。[A3 分段計時](docs/a3_performance_20260918/pipeline/baselines.json) · [固定輸入與逐區塊分析](docs/a3_performance_20260918/README.md)
-
-- **縮短模型推論。** A3 用 A2 的一張固定圖分析 58 個模型執行區塊，最耗時的兩個占區塊總時間的 56.71%。新版從同一份 ONNX 重新匯出，關閉圖形處理器（GPU）專用的最佳化，再由 ST 工具重新量化與編譯。後續用同一塊板、同一張固定圖重測，舊模型每次 **48.844 毫秒**，展示版 **31.517 毫秒**。[同板固定輸入比較](docs/performance-update/README.md#三個模型在同一塊開發板的比較)
-- **重疊取像與推論，減少繪圖與串列紀錄。** 硬體雙緩衝讓相機在 NPU 辨識本幀時拍下一幀。韌體將逐幀紀錄改為千幀彙總，並合併遮罩填色、只清除先前畫過的區域。首次啟用硬體雙緩衝的單人測試，在同一視窗量得**背景預覽 30.11 幀／秒、辨識疊圖 26.529 次／秒**。[各版韌體實測](docs/performance-update/README.md#單人韌體演進)
-
-### 開發步驟與對應程式
-
-階段 1～8 建立原始系統與 A1～A5 基準。階段 9.1～9.6 接續記錄模型重建、相機與顯示的修正，以及展示版上板後的驗證。[完整工作與程式索引](docs/WORK_IMPLEMENTATION_INDEX.md)
-
-| 階段 | 工作內容 | 程式與紀錄 |
-| --- | --- | --- |
-| **1．開發平台、工具環境與官方來源** | 準備 Ubuntu、STM32N6570-DK、攝影機、LCD 與 ST-LINK；區分供電、除錯、串列及啟動模式，固定開發工具、兩套 Python 環境與官方來源版本。 | [工具版本](results/checkpoints/2026-09-09/source_versions.json)、[環境清單](requirements/)、[來源對照](docs/PUBLIC_SOURCE_MAP.md) |
-| **2．原始模型匯出與 ST INT8 量化** | 建立 YOLOv8n-seg 圖片／攝影機基準，完成 **PyTorch → 第一段 ONNX → SavedModel → ST 逐通道 INT8 TFLite**。以四張 COCO8-seg 影像校正，核對 256 × 256 輸入、80 類、張量形狀及量化參數，比較原始、浮點與量化模型。 | [電腦基準](docs/pc_baseline.md)、[匯出日誌](results/checkpoints/2026-09-09/logs/03_export_seg.log)、[量化設定](configs/yolov8n_seg_int8_int8.yaml)、[量化日誌](results/checkpoints/2026-09-09/logs/04_st_quantization_seg.log)、[模型比較](scripts/check_seg_models_pc.sh) |
-| **3．後處理介面適配與部署前檢查** | 修改模型工具庫產生器，依形狀辨識偵測／遮罩原型，正確配對尺度與零點；檢查 80 類、1344 候選、32 個係數及 64 × 64 原型，整合官方 NMS 與遮罩重建核心。 | [產生器修改](tools/model_zoo_overrides/instance_segmentation/tf/src/utils/gen_h_file.py)、[標頭檢查](scripts/check_n6_seg_header.py) |
-| **4．Neural-ART 編譯與 NPU 模型產碼** | 修正產碼參數與記憶體池傳遞，以 UINT8／NHWC 銜接攝影機。完成 **ST INT8 TFLite → ST 內部 ONNX／量化描述 → Neural-ART → 模型程式、權重與執行命令資料**，保存排程與記憶體報告。 | [產碼流程修改](tools/model_zoo_overrides/common/benchmarking/common_benchmark.py)、[產碼腳本](scripts/n6_benchmark_local.sh)、[Neural-ART 設定](configs/n6_neuralart_baseline.json) |
-| **5．執行期、記憶體配置與韌體燒錄** | 對齊 Cortex-M55 執行期與標頭，配置模型命令及後處理工作區；修正映像標頭／對齊，完成啟動程式、應用、權重與命令資料燒錄，以及獨立開機。 | [建置組態](firmware/Application/STM32N6570-DK/STM32CubeIDE/.cproject)、[連結腳本](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld)、[映像修補](patches/instance_segmentation_signing_alignment.patch)、[部署腳本](scripts/deploy_n6_seg.sh) |
-| **6．攝影機、串列通訊與人物區域事件** | 整合影像擷取、快取維護、推論、分割顯示、結構化 UART 與人物進出事件；加入分段計時及失效處理，保存串列中斷傳送的歷史實驗與還原紀錄。 | [主程式](firmware/Application/STM32N6570-DK/Src/main.c)、[攝影機流程](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c)、[區域事件](firmware/Application/STM32N6570-DK/Inc/project_region_event.h)、[串列實驗](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
-| **7．A2～A4：模型正確性、效能與記憶體驗證** | **A2**：四張固定輸入、三組模型輸出與 50 張回歸比較；**A3**：攝影機分段計時、重複推論及逐區塊瓶頸分析；**A4**：縮減 NPU RAM 可分配容量，對照記憶體、時間與輸出一致性。 | [A2 正確性](docs/a2_validation_20260918/README.md)、[A3 效能](docs/a3_performance_20260918/README.md)、[A4 記憶體](docs/a4_memory_20260918/README.md) |
-| **8．A1、A5：來源重建與板端運作驗收** | **A1**：固定來源、修補與相依檔，完成還原核對、既有環境乾淨重建及燒錄讀回；**A5**：三次冷啟動、人物進出、30 分鐘長測重測、模擬擷取逾時與正式韌體恢復，保存失敗紀錄及交付索引。 | [A1 重建](docs/a1_reproducible_20260918/README.md)、[A5 驗收](docs/a5_acceptance_20260919/README.md)、[交付索引](docs/a5_acceptance_20260919/DELIVERY.md) |
-| **9.1．從同一模型重新匯出與量化** | 沿用同一份 ONNX，關閉圖形處理器（GPU）專用匯出最佳化。以相同四張影像重新校正，經 ST 逐通道量化後編譯給 NPU。66 處活化函數合計省去 264 個乘法節點。 | [轉換程式](scripts/compare_segmentation_exports.py) · [圖結構與浮點輸出比對](docs/performance-update/README.md#模型結果) |
-| **9.2．讓取像、推論重疊，精簡遮罩與紀錄** | 新增 192 KiB 取像緩衝區，將本幀複製給模型後，立即要求下一張快照。遮罩按橫列合併填色，逐幀除錯紀錄改為每 1,000 次更新彙總，進出事件仍即時回報。 | [取像流程與緩衝區](docs/performance-update/README.md#先前重疊快照版本的實作與編譯) |
-| **9.3．修復首幀逾時，啟用硬體雙緩衝與局部疊圖** | 直接從連續取像啟動曾在第 0 幀逾時。改為先取得一張快照，再切換硬體雙緩衝。遇到跨幀複製就重試，擷取異常可退回快照。前景只清除該緩衝頁上次畫過的區域。 | [取像與退回快照](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h) · [疊圖更新](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h) |
-| **9.4．選取較新的影格，修正站定時誤報離開** | 下一張影格即將完成時短暫等待，單人測試的取像完成至顯示提交延遲第 95 百分位從 66 降至 58 毫秒。人物區域判定改用框的水平中心與裁切至畫面內的底邊，站定 1,000 次更新均維持占用。 | [區域判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [單人實機紀錄](docs/performance-update/host-results.json) |
-| **9.5．只放寬畫面中較小的人物框** | 在 256 × 256 輸入中，可見框高度小於 64 像素的人物採用 0.20 信心門檻，其餘人物與其他類別使用 0.25。以標註圖比較漏檢與誤報，再於原站位及遠距驗證。 | [分數判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [門檻比較](docs/performance-update/README.md#單人場景與持續運作) |
-| **9.6．驗證展示版，與 ST 官方模型同板比較** | 三模型各跑相同固定輸入與兩個單人千幀視窗。展示版另量 47,000 次連續更新及 3,000 次多物件更新，並用 5,000 張 COCO 驗證圖在電腦評分全部 80 類。 | [三模型同板實測](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [多物件原始紀錄](docs/performance-update/evidence/mixed-scene.log) · [逐類成績](docs/performance-update/evidence/coco5000-by-class.csv) |
-
-## 模型轉換與產碼路線
-
-兩段 ONNX 各有用途：第一段把原始 PyTorch 模型帶入 TensorFlow 匯出流程；第二段是 ST 編譯器接收量化 TFLite 後產生的內部表示。**正式部署的是 ST 從 SavedModel 另行量化的模型。**
-
-展示版的修改發生在第一段 ONNX 轉為 SavedModel 時。使用同一份 ONNX，只將 `optimization_for_gpu_delegate` 設為 `False`，再用相同校正圖重跑 ST 量化與 NPU 編譯。轉換後的乘法節點從 332 個降到 68 個，沿用原本的預訓練權重。[轉換前後的運算圖與輸出比對](docs/performance-update/README.md#模型結果)
+<details>
+<summary>展開模型轉換圖、建置步驟與對應程式（階段 1～6）</summary>
 
 ```mermaid
 flowchart TD
@@ -141,7 +90,97 @@ flowchart TD
   FSBL["第一階段啟動程式（FSBL）"] --> Board
 ```
 
-匯出流程記錄使用 Ultralytics 8.3.157、ONNX 1.16.1／算子集（opset）19、onnxslim 0.1.96、onnx2tf 1.26.3 與 TensorFlow 2.18.0。工具與環境來源分別保存在[套件清單](requirements/)及[工程流程](docs/engineering-workflow.md)。
+匯出使用 Ultralytics 8.3.157、ONNX 1.16.1（算子集 19）、onnxslim 0.1.96、onnx2tf 1.26.3 與 TensorFlow 2.18.0。[套件清單](requirements/) · [工程流程](docs/engineering-workflow.md) · [完整工作與程式索引](docs/WORK_IMPLEMENTATION_INDEX.md)
+
+| 階段 | 工作內容 | 程式與紀錄 |
+| --- | --- | --- |
+| **1．開發平台、工具環境與官方來源** | 準備 Ubuntu、STM32N6570-DK、攝影機、LCD 與 ST-LINK；區分供電、除錯、串列及啟動模式，固定開發工具、兩套 Python 環境與官方來源版本。 | [工具版本](results/checkpoints/2026-09-09/source_versions.json)、[環境清單](requirements/)、[來源對照](docs/PUBLIC_SOURCE_MAP.md) |
+| **2．原始模型匯出與 ST INT8 量化** | 建立 YOLOv8n-seg 圖片／攝影機基準，完成 **PyTorch → 第一段 ONNX → SavedModel → ST 逐通道 INT8 TFLite**。以四張 COCO8-seg 影像校正，核對 256 × 256 輸入、80 類、張量形狀及量化參數，比較原始、浮點與量化模型。 | [電腦基準](docs/pc_baseline.md)、[匯出日誌](results/checkpoints/2026-09-09/logs/03_export_seg.log)、[量化設定](configs/yolov8n_seg_int8_int8.yaml)、[量化日誌](results/checkpoints/2026-09-09/logs/04_st_quantization_seg.log)、[模型比較](scripts/check_seg_models_pc.sh) |
+| **3．後處理介面適配與部署前檢查** | 修改模型工具庫產生器，依形狀辨識偵測／遮罩原型，正確配對尺度與零點；檢查 80 類、1344 候選、32 個係數及 64 × 64 原型，整合官方 NMS 與遮罩重建核心。 | [產生器修改](tools/model_zoo_overrides/instance_segmentation/tf/src/utils/gen_h_file.py)、[標頭檢查](scripts/check_n6_seg_header.py) |
+| **4．Neural-ART 編譯與 NPU 模型產碼** | 修正產碼參數與記憶體池傳遞，以 UINT8／NHWC 銜接攝影機。完成 **ST INT8 TFLite → ST 內部 ONNX／量化描述 → Neural-ART → 模型程式、權重與執行命令資料**，保存排程與記憶體報告。 | [產碼流程修改](tools/model_zoo_overrides/common/benchmarking/common_benchmark.py)、[產碼腳本](scripts/n6_benchmark_local.sh)、[Neural-ART 設定](configs/n6_neuralart_baseline.json) |
+| **5．執行期、記憶體配置與韌體燒錄** | 對齊 Cortex-M55 執行期與標頭，配置模型命令及後處理工作區；修正映像標頭／對齊，完成啟動程式、應用、權重與命令資料燒錄，以及獨立開機。 | [建置組態](firmware/Application/STM32N6570-DK/STM32CubeIDE/.cproject)、[連結腳本](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld)、[映像修補](patches/instance_segmentation_signing_alignment.patch)、[部署腳本](scripts/deploy_n6_seg.sh) |
+| **6．攝影機、串列通訊與人物區域事件** | 整合影像擷取、快取維護、推論、分割顯示、結構化 UART 與人物進出事件；加入分段計時及失效處理，保存串列中斷傳送的歷史實驗與還原紀錄。 | [主程式](firmware/Application/STM32N6570-DK/Src/main.c)、[攝影機流程](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c)、[區域事件](firmware/Application/STM32N6570-DK/Inc/project_region_event.h)、[串列實驗](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
+
+</details>
+
+### 模型量化上板後的辨識準確度
+
+第一版能畫出物件框之後，先檢查轉換過程是否改變了辨識結果。同一張圖分別交給電腦上的浮點模型（FP32）、電腦上的量化模型（INT8）以及板上的同一個量化模型。前兩組用來觀察量化的影響，後兩組用來觀察編譯上板的影響。三組使用相同的 256 × 256 RGB 像素，各自依輸入型別編碼，再由同一套電腦後處理產生框與遮罩。
+
+先用 4 張固定圖核對模型原始輸出、框與遮罩，再以 **50 張圖、59 個可見人物標註**計分，其中 25 張有人、25 張無人。預測框與人工標註框的交並比（IoU）至少為 0.5 才算找對，每個標註最多配對一次。精確率回答「報出的人物框有多少個找對」，召回率回答「標註的 59 個人找到了多少個」。
+
+| 執行版本 | 找對 | 誤報 | 漏檢 | 人物精確率 | 人物召回率 |
+|---|---:|---:|---:|---:|---:|
+| 電腦浮點模型（FP32） | 41 | 8 | 18 | 83.7% | 69.5% |
+| 電腦量化模型（INT8） | 41 | 6 | 18 | 87.2% | 69.5% |
+| STM32N6 量化模型（INT8） | **40** | **6** | **19** | **87.0%** | **67.8%** |
+
+**量化前後都找對 41 人，誤報從 8 個降到 6 個。編譯上板後找對 40 人，誤報仍為 6 個。** 另將電腦與板端量化模型的預測互相比對，45 個配對人物框的平均交並比為 **0.961**，對應遮罩為 **0.959**。[固定圖測試方法](docs/a2_validation_20260918/README.md) · [逐張配對與評分](docs/a2_validation_20260918/regression50/evaluation.json)
+
+### 量出原始韌體每次辨識的耗時
+
+固定圖檢查的是辨識結果。接回相機後，還要知道螢幕多久才收到一組新的框與遮罩。原始韌體每次先等相機取像，再執行推論與分割後處理，繪圖和串列輸出也占用同一個更新週期。無人及單人場景各量 **1,000 個完整辨識週期**。兩種場景的相機背景皆設定為 **30 幀／秒**，這次只記錄了辨識週期，背景幀率沒有獨立實測值。
+
+| 原始韌體的板端量測 | 無人 | 單人 |
+|---|---:|---:|
+| 等待相機取像（毫秒／次） | 39.000 | **50.636** |
+| 模型推論（毫秒／次） | 49.055 | **49.056** |
+| 分割後處理（毫秒／次） | 0.456 | 2.813 |
+| 串列結果、事件與效能紀錄（毫秒／次） | 7.091 | 13.942 |
+| 繪製與提交顯示（毫秒／次） | 3.027 | 6.260 |
+| **完整辨識週期（毫秒／次）** | **99.539** | **123.971** |
+| **辨識更新率（次／秒）** | **10.046** | **8.066** |
+
+單人入鏡時，每次更新共 **123.971 毫秒**，其中等待相機 **50.636 毫秒**、模型推論 **49.056 毫秒**，合計 **99.692 毫秒**，占整個週期 **80.4%**。若要讓框與遮罩每秒更新 25 次，每次只有 **40 毫秒**。即使完全重疊取像等待，原始模型的一次推論仍超過預算。這兩筆量測決定了改版方向。[原始韌體分段計時](docs/a3_performance_20260918/pipeline/baselines.json)
+
+為了再看清模型內部的耗時，從先前的固定圖中選一張，對 58 個已編譯的執行區塊分別計時。最耗時的兩個區塊合計占區塊總時間的 **56.71%**。[固定輸入與執行區塊量測](docs/a3_performance_20260918/README.md)
+
+<details>
+<summary>展開原始韌體的記憶體、重建與穩定性檢查（階段 7～8）</summary>
+
+| 階段 | 工作內容 | 程式與紀錄 |
+| --- | --- | --- |
+| **7．檢查辨識結果、執行時間與記憶體配置** | 用固定圖比對三組模型輸出，量測相機完整週期與模型執行區塊，再縮減可分配給 NPU 的記憶體，比對占用量、推論時間與輸出。 | [模型輸出比對](docs/a2_validation_20260918/README.md) · [分段計時](docs/a3_performance_20260918/README.md) · [記憶體配置對照](docs/a4_memory_20260918/README.md) |
+| **8．重建韌體並驗證板端運作** | 固定來源、修補及相依檔，乾淨重建後核對燒錄讀回。板端驗收包含三次冷開機、人物進出、30 分鐘長測重測、模擬擷取逾時及正式韌體恢復。 | [來源與重建紀錄](docs/a1_reproducible_20260918/README.md) · [穩定性與故障驗收](docs/a5_acceptance_20260919/README.md) · [交付索引](docs/a5_acceptance_20260919/DELIVERY.md) |
+
+</details>
+
+### 依據瓶頸修改模型與取像流程
+
+- **縮短模型推論。** 沿用原本的 ONNX 和預訓練權重，在轉為 SavedModel 時關閉針對圖形處理器的匯出最佳化（`optimization_for_gpu_delegate=False`），再用相同的四張校正圖重新量化、編譯。66 處活化函數共少了 264 個乘法節點，整張圖的乘法節點從 332 個降到 68 個。[轉換前後的運算圖](docs/performance-update/README.md#模型結果)
+- **讓相機在推論期間繼續取像。** 先加一塊 192 KiB 緩衝區，把完成的影像複製給模型後就要求相機拍下一張快照，讓下一次取像和本次推論重疊。再改成硬體交替寫入兩塊緩衝區。為解決直接連續取像的首幀逾時，韌體先取得第一張快照，再切換至硬體雙緩衝。複製影像時遇到換幀就重試。[取像與首幀處理](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h)
+- **減少每幀的繪圖與紀錄。** 人物遮罩同一橫列內連續的色塊合併繪製，前景緩衝頁只清除上次畫過的區域。效能紀錄改為每 1,000 次更新彙總，人物進入或離開時仍即時回報。[疊圖更新程式](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h)
+
+站定的人曾被誤報離開區域，因此區域判定改用人物框裁切到可見畫面後的底邊中心。對於 256 × 256 輸入中可見框高小於 64 像素的人物，另將信心門檻從 0.25 放寬至 0.20，其他類別沿用原門檻。[區域判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [小人物門檻](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h)
+
+### 重測展示版的辨識結果與更新速度
+
+先用原來的 50 張圖比較兩種浮點匯出設定，每張圖的偵測輸出與遮罩原型輸出均逐元素相同。再把同一張固定圖送進同一塊板子，量化舊模型與展示版模型的純推論時間分別是 **48.844** 與 **31.517 毫秒**。另用 5,000 張 COCO 驗證圖在電腦評分全部 80 類，展示版的整體精確率為 **74.25%**、召回率為 **35.06%**。[浮點輸出比對](docs/performance-update/README.md#模型結果) · [同板固定圖對照](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [80 類逐項成績](docs/performance-update/evidence/coco5000-by-class.csv)
+
+接回相機後，背景預覽與辨識疊圖各自計數。下表把首次啟用雙緩衝的版本與加入影格選取、人物區域判定及小人物分數規則的展示版分別列出。
+
+| 實機條件 | 相機背景預覽（幀／秒） | 辨識疊圖更新（次／秒） |
+| --- | --- | --- |
+| 首次啟用硬體雙緩衝，單人 1,000 次更新 | 30.11 實測 | 26.529 |
+| 展示版，原站位單人 1,000 次更新 | 30.11 實測 | 25.284 |
+| 展示版，瓶子、杯子、人與桌子同時入鏡，3,000 次更新 | 30.13 實測 | 22.449 |
+| 展示版，連續 30.1 分鐘、47,000 次更新 | 設定 30，同期未記錄背景幀數 | 平均 **26.003**，最快的連續 1,000 次為 **27.671** |
+
+[單人逐版實測](docs/performance-update/README.md#單人韌體演進) · [多物件串列紀錄](docs/performance-update/evidence/mixed-scene.log) · [展示版長測紀錄](docs/performance-update/host-results.json)
+
+<details>
+<summary>展開逐版實作、區域判定修正與測試紀錄（階段 9.1～9.6）</summary>
+
+| 階段 | 工作內容 | 程式與紀錄 |
+| --- | --- | --- |
+| **9.1．從同一模型重新匯出與量化** | 沿用同一份 ONNX，關閉圖形處理器（GPU）專用匯出最佳化。以相同四張影像重新校正，經 ST 逐通道量化後編譯給 NPU。66 處活化函數合計省去 264 個乘法節點。 | [轉換程式](scripts/compare_segmentation_exports.py) · [圖結構與浮點輸出比對](docs/performance-update/README.md#模型結果) |
+| **9.2．讓取像、推論重疊，精簡遮罩與紀錄** | 新增 192 KiB 取像緩衝區，將本幀複製給模型後，立即要求下一張快照。遮罩按橫列合併填色，逐幀除錯紀錄改為每 1,000 次更新彙總，進出事件仍即時回報。 | [取像流程與緩衝區](docs/performance-update/README.md#先前重疊快照版本的實作與編譯) |
+| **9.3．修復首幀逾時，啟用硬體雙緩衝與局部疊圖** | 直接從連續取像啟動曾在第 0 幀逾時。改為先取得一張快照，再切換硬體雙緩衝。遇到跨幀複製就重試，擷取異常可退回快照。前景只清除該緩衝頁上次畫過的區域。 | [取像與退回快照](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h) · [疊圖更新](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h) |
+| **9.4．選取較新的影格，修正站定時誤報離開** | 下一張影格即將完成時短暫等待，單人測試的取像完成至顯示提交延遲第 95 百分位從 66 降至 58 毫秒。人物區域判定改用框的水平中心與裁切至畫面內的底邊，站定 1,000 次更新均維持占用。 | [區域判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [單人實機紀錄](docs/performance-update/host-results.json) |
+| **9.5．只放寬畫面中較小的人物框** | 在 256 × 256 輸入中，可見框高度小於 64 像素的人物採用 0.20 信心門檻，其餘人物與其他類別使用 0.25。以標註圖比較漏檢與誤報，再於原站位及遠距驗證。 | [分數判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [門檻比較](docs/performance-update/README.md#單人場景與持續運作) |
+| **9.6．驗證展示版，與 ST 官方模型同板比較** | 三模型各跑相同固定輸入與兩個單人千幀視窗。展示版另量 47,000 次連續更新及 3,000 次多物件更新，並用 5,000 張 COCO 驗證圖在電腦評分全部 80 類。 | [三模型同板實測](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [多物件原始紀錄](docs/performance-update/evidence/mixed-scene.log) · [逐類成績](docs/performance-update/evidence/coco5000-by-class.csv) |
+
+</details>
 
 ## 攝影機、推論與顯示如何配合
 
@@ -206,7 +245,7 @@ flowchart TD
 | 失效處理 | 檢查物件資料；擷取等待超過 2000 毫秒或推論／後處理異常時回報失效、清除舊框、停止發布結果並等待人工重設 | [區域與錯誤處理](firmware/Application/STM32N6570-DK/Inc/project_region_event.h) |
 | 分段量測 | 記錄擷取、推論、後處理、區域、串列、顯示及快取時間，處理暖機與日誌自身成本 | [量測修改](docs/a3_performance_20260918/instrumentation/a3_profile.patch) |
 
-串列中斷傳送另有歷史實驗：環形佇列、完整列提交、重要訊息預留空間、中斷回呼與錯誤統計，相關[程式與部署／還原紀錄](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md)均已保存。正式 A1 韌體使用阻塞傳送，這項實驗未作為已量測的加速成果。
+串列中斷傳送另有歷史實驗：環形佇列、完整列提交、重要訊息預留空間、中斷回呼與錯誤統計，相關[程式與部署／還原紀錄](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md)均已保存。原始正式韌體使用阻塞傳送，這項實驗未作為已量測的加速成果。
 
 ## 程式、環境與重建入口
 

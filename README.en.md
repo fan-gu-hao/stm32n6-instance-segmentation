@@ -6,11 +6,9 @@ This project uses **edge computing** to recognize and segment objects in live ca
 
 Point the camera at a laptop, a cup on a desk or a person walking into view. For each object it recognizes, the display shows its name, draws a box around its location and overlays a colored mask that follows its shape. If it detects two cups, each cup gets its own box and mask. This is **instance segmentation**. The firmware also reports an entry or exit event over its serial port when a marked region gains its first person or the last person leaves.
 
-The camera feeds two paths. One keeps the live background on the LCD moving. The other supplies **256 × 256 RGB images** to the on-chip neural processing unit (NPU), which runs **YOLOv8n-seg**. The model uses 8-bit integer quantization (INT8) and supports the **80 COCO object classes**. The NPU can process one image while the camera captures the next. The project also compares detection results on the same images before quantization, after quantization on a computer, and after deployment to the board.
+The camera feeds two paths. One keeps the live background on the LCD moving. The other supplies **256 × 256 RGB images** to the on-chip neural processing unit (NPU), which runs **YOLOv8n-seg**. The model uses 8-bit integer quantization (INT8) and supports the **80 COCO object classes**. The NPU can process one image while the camera captures the next. The project also compares detection results on the same images before quantization, after quantization on a computer, and after deployment to the board. [Detection accuracy after quantization and deployment](#detection-accuracy-after-quantization-and-deployment)
 
 In a single-person test, the demonstration firmware (`small_person_1`) delivered **30.11 camera preview frames/s**. The foreground boxes and masks update with each new inference result. A separate **30.1-minute** board run recorded **47,000 overlay updates**, averaging **26.003 updates/s** and reaching **27.671 updates/s** over its fastest stretch of 1,000 consecutive updates. [Board measurements and test conditions](docs/performance-update/README.md#單人場景與持續運作)
-
-[Detection quality after quantization and deployment (A2)](#a2-detection-quality-after-quantization-and-deployment) · [Why the original firmware managed only 8.066 single-person updates/s (A3)](#a3-where-the-original-firmware-spent-its-time)
 
 ![Bounding boxes and instance masks for a person, laptop, cup and bottle on the STM32N6570-DK](assets/demo/stm32n6-instance-segmentation.jpg)
 
@@ -42,7 +40,7 @@ The deliverables include application source, Model Zoo adaptation patches, model
 
 During handoff the FSBL suspends the SysTick interrupt and disables the boot-time caches. It saves PRIMASK, masks configurable interrupts, switches vector tables, clears the old stack limit (MSPLIM) and loads the application stack. It then restores PRIMASK and branches to the reset handler. [Handoff code](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261)
 
-The demonstration firmware sets the CPU to 800 MHz, the NPU to 1 GHz and the peripheral bus clock (HCLK) to 200 MHz. In the original A5 tests, the operator power-cycled the board three times. Each run recorded about 30 seconds of serial output and confirmed that the display kept updating. [Demonstration clock settings](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [Cold-boot records](docs/a5_acceptance_20260919/cold_boots.json)
+The demonstration firmware sets the CPU to 800 MHz, the NPU to 1 GHz and the peripheral bus clock (HCLK) to 200 MHz. In the original firmware acceptance test, the operator power-cycled the board three times. Each run recorded about 30 seconds of serial output and confirmed that the display kept updating. [Demonstration clock settings](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [Cold-boot records](docs/a5_acceptance_20260919/cold_boots.json)
 
 </details>
 
@@ -50,65 +48,18 @@ The demonstration firmware sets the CPU to 800 MHz, the NPU to 1 GHz and the per
 
 ## Development and board validation
 
-### A2 Detection quality after quantization and deployment
+### Establish a detection baseline on the computer
 
-Running the same image through three versions separates two questions. Comparing the host FP32 and INT8 TFLite models shows what changed after quantization. Comparing the same INT8 model on the host and on the STM32N6 shows what changed after compilation for the board. All three receive the same 256 × 256 RGB pixels encoded for their respective input types. A common host postprocessor turns each model’s raw outputs into boxes and masks.
+The first reference was the original floating-point YOLOv8n-seg model on an Ubuntu computer. Test photos established that it produced boxes and masks, and a webcam confirmed that detections could be drawn over live video. These results gave the later conversion and deployment tests a starting point. [Original model and test images](docs/pc_baseline.md)
 
-Four fixed images were used to check raw outputs, boxes and masks. The regression then scored **50 images with 59 visible person annotations**. Half the images contained people and half had none. A predicted person box had to match an annotation with at least 0.5 intersection over union (IoU). Each annotation could match at most once.
+### Model Conversion and Deployment Route
 
-| Execution target | True positives | False positives | Misses | Person precision | Person recall |
-|---|---:|---:|---:|---:|---:|
-| Host floating-point model (FP32) | 41 | 8 | 18 | 83.7% | 69.5% |
-| Host quantized model (INT8) | 41 | 6 | 18 | 87.2% | 69.5% |
-| STM32N6 quantized model (INT8) | **40** | **6** | **19** | **87.0%** | **67.8%** |
+Running the model on the STM32N6 required two steps. The original PyTorch model was exported to ONNX and converted to TensorFlow SavedModel. ST’s quantizer used four COCO8-seg calibration images to produce the deployment model with per-channel 8-bit integer quantization (INT8 TFLite). ST’s compiler then read that model, built a second ONNX graph for its own use, scheduled operations and allocated memory. It generated the model interface, weights and execution commands. The floating-point TFLite file served as a host reference. The board ran the version quantized by ST from SavedModel.
 
-**Quantization preserved the true-positive count on these 59 people. After compilation for the board, the model found one fewer person than host INT8.** Comparing the predictions across the two INT8 targets gave 45 matched person boxes. Mean IoU across these pairs was **0.961 for boxes** and **0.959 for masks**. [A2 test method](docs/a2_validation_20260918/README.md) · [Per-image matches and scores](docs/a2_validation_20260918/regression50/evaluation.json)
+In the first firmware, the camera supplied 256 × 256 RGB images and postprocessing decoded the two model outputs into boxes and masks for the LCD. Flashing the boot image, application and model data to external flash let the board boot independently and run both fixed-image and live-camera tests.
 
-Stage 9 reused the 50 images to compare two floating-point export settings. Detection and mask-prototype outputs were element-for-element identical on every image. A separate host evaluation measured release precision and recall across **all 80 classes on 5,000 validation images**. [Re-export comparison](docs/performance-update/README.md#模型結果) · [Per-class scores](docs/performance-update/evidence/coco5000-by-class.csv)
-
-### A3 Where the original firmware spent its time
-
-The original firmware captured, inferred, drew and logged each frame in sequence. A3 timed **1,000 complete detection cycles per scene** with and without a person present. Both runs configured the camera background preview at **30 frames/s**. They did not retain a separate preview frame count.
-
-| Baseline on the board | No person | One person |
-|---|---:|---:|
-| Wait for a camera frame (ms/update) | 39.000 | **50.636** |
-| Model inference (ms/update) | 49.055 | **49.056** |
-| Segmentation postprocessing (ms/update) | 0.456 | 2.813 |
-| Serial results, events and timing logs (ms/update) | 7.091 | 13.942 |
-| Drawing and display submission (ms/update) | 3.027 | 6.260 |
-| **Complete detection cycle (ms/update)** | **99.539** | **123.971** |
-| **Detection updates/s** | **10.046** | **8.066** |
-
-**With one person in frame, capture wait and inference together took 99.692 ms, or 80.4% of the full cycle.** Delivering 25 detection updates/s leaves **40 ms per update**. Even with capture fully overlapped, the old model took about 49 ms for inference alone. These measurements led to two changes. [A3 stage timings](docs/a3_performance_20260918/pipeline/baselines.json) · [Fixed-input and execution-block profiling](docs/a3_performance_20260918/README.md)
-
-- **Shorten inference.** A3 profiled 58 model execution blocks using one fixed A2 image. The two longest accounted for 56.71% of total block time. The release re-exported the same ONNX graph with GPU-delegate optimization disabled, then ran ST quantization and compilation again. A later test using the same board and fixed image measured **48.844 ms** per inference for the old model and **31.517 ms** for the release. [Fixed-input comparison](docs/performance-update/README.md#三個模型在同一塊開發板的比較)
-- **Overlap capture and inference, and reduce drawing and logging.** Hardware double buffering lets the camera acquire the next frame while the NPU processes the current one. The firmware reports timing every 1,000 updates, merges mask draws and clears only previously drawn regions. In its first single-person test, hardware double buffering delivered **30.11 preview frames/s and 26.529 detection overlay updates/s** in the same window. [Measurements by firmware version](docs/performance-update/README.md#單人韌體演進)
-
-### Development stages and source
-
-Stages 1–8 establish the original system and its A1–A5 baselines. Stages 9.1–9.6 trace the model rebuild, the camera and display fixes, and validation on the board. [Development and code index](docs/WORK_IMPLEMENTATION_INDEX.md)
-
-| Stage | Work | Code and records |
-| --- | --- | --- |
-| **1. Development platform, tools and upstream sources** | Prepare Ubuntu, STM32N6570-DK, camera, LCD and ST-LINK; distinguish power, debugging, serial communication and boot modes; pin development tools, both Python environments and upstream revisions. | [Tool versions](results/checkpoints/2026-09-09/source_versions.json) · [Environments](requirements/) · [Source map](docs/PUBLIC_SOURCE_MAP.md) |
-| **2. Original model export and ST INT8 quantization** | Establish YOLOv8n-seg image/webcam baselines, then complete **PyTorch → first ONNX → SavedModel → ST per-channel INT8 TFLite**. Calibrate with four COCO8-seg images; check 256 × 256 input, 80 classes, tensor shapes and quantization parameters; compare original, floating-point and quantized models. | [PC baseline](docs/pc_baseline.md) · [Export log](results/checkpoints/2026-09-09/logs/03_export_seg.log) · [Quantization settings](configs/yolov8n_seg_int8_int8.yaml) · [Quantization log](results/checkpoints/2026-09-09/logs/04_st_quantization_seg.log) · [Model comparison](scripts/check_seg_models_pc.sh) |
-| **3. Postprocessing adaptation and deployment checks** | Modify the Model Zoo generator to identify detection/prototype roles from shapes and map scales/zero points correctly; check 80 classes, 1,344 candidates, 32 coefficients and 64 × 64 prototypes while integrating upstream NMS and mask reconstruction. | [Modified generator](tools/model_zoo_overrides/instance_segmentation/tf/src/utils/gen_h_file.py) · [Header checker](scripts/check_n6_seg_header.py) |
-| **4. Neural-ART compilation and NPU code generation** | Correct generation arguments and memory-pool handling, using UINT8/NHWC for camera input. Complete **ST INT8 TFLite → ST internal ONNX / quantization metadata → Neural-ART → model code, weights and execution command data**, preserving scheduling and memory reports. | [Generation adaptation](tools/model_zoo_overrides/common/benchmarking/common_benchmark.py) · [Generation script](scripts/n6_benchmark_local.sh) · [Neural-ART profile](configs/n6_neuralart_baseline.json) |
-| **5. Runtime, memory placement and firmware flashing** | Align Cortex-M55 runtime headers/libraries, place model commands and postprocessing workspaces, correct image headers/alignment, and flash the bootloader, application, weights and command data for standalone boot. | [Build configuration](firmware/Application/STM32N6570-DK/STM32CubeIDE/.cproject) · [Linker script](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld) · [Image patch](patches/instance_segmentation_signing_alignment.patch) · [Deployment script](scripts/deploy_n6_seg.sh) |
-| **6. Camera, UART and person-region events** | Integrate capture, cache maintenance, inference, segmentation display, structured UART and person entry/exit events; add timing and failure handling, and retain the historical interrupt-driven UART experiment and restoration records. | [Main application](firmware/Application/STM32N6570-DK/Src/main.c) · [Camera pipeline](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c) · [Region events](firmware/Application/STM32N6570-DK/Inc/project_region_event.h) · [UART experiment](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
-| **7. A2–A4: Correctness, performance and memory validation** | **A2:** four fixed inputs, three model-output sets and a 50-image regression; **A3:** camera-stage timing, repeated inference and execution-block bottleneck analysis; **A4:** reduce available NPU RAM and compare allocation, execution time and output equality. | [A2 correctness](docs/a2_validation_20260918/README.md) · [A3 performance](docs/a3_performance_20260918/README.md) · [A4 memory](docs/a4_memory_20260918/README.md) |
-| **8. A1 and A5: Source rebuild and board acceptance** | **A1:** pin sources, patches and dependencies, verify restoration, clean-build in the existing environment and check flash readback; **A5:** three cold boots, controlled entry/exit, a 30-minute stability retest, simulated capture timeout and production firmware restoration, retaining failed-run records and the delivery index. | [A1 rebuild](docs/a1_reproducible_20260918/README.md) · [A5 acceptance](docs/a5_acceptance_20260919/README.md) · [Delivery index](docs/a5_acceptance_20260919/DELIVERY.md) |
-| **9.1. Re-export and quantize the same model** | Disable the GPU-delegate optimization when converting the same ONNX graph. Recalibrate on the same four images and compile the ST per-channel quantized model for the NPU. The graph has 264 fewer multiplications across 66 activations. | [Conversion script](scripts/compare_segmentation_exports.py) · [Graph and floating-point output comparison](docs/performance-update/README.md#模型結果) |
-| **9.2. Overlap capture and inference, reduce drawing and logging** | Add a 192 KiB capture buffer. Request the next snapshot as soon as the completed one is copied to the model input. Draw mask cells in horizontal runs and summarize timing every 1,000 updates while reporting region events immediately. | [Capture flow and buffer layout](docs/performance-update/README.md#先前重疊快照版本的實作與編譯) |
-| **9.3. Recover the first frame, double-buffer capture and update the overlay locally** | Starting directly in continuous mode timed out at frame zero. The firmware now takes one snapshot before starting hardware double buffering, retries copies across a buffer switch, and can resume snapshots after a capture fault. Each overlay page clears its own previously drawn regions. | [Capture and recovery](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h) · [Overlay updates](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h) |
-| **9.4. Prefer recent frames and fix false region exits** | Wait briefly when the next frame is almost ready. Single-person capture-to-display-submission latency at the 95th percentile fell from 66 to 58 ms. Use the person box’s horizontal center and clip its bottom edge to the image. Occupancy held through 1,000 stationary updates. | [Region logic](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [Board records](docs/performance-update/host-results.json) |
-| **9.5. Apply a lower score threshold to small person boxes** | A person box with visible height under 64 pixels in the 256 × 256 input gets a 0.20 threshold. Other people and all other classes use 0.25. Check misses and false positives on labeled images, then verify operation at the original position and at a distance. | [Score rule](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [Threshold comparison](docs/performance-update/README.md#單人場景與持續運作) |
-| **9.6. Validate the release and compare it with ST on the same board** | Run the same fixed inputs and two single-person windows per model. Measure 47,000 continuous and 3,000 mixed-scene updates on the release. Score all 80 classes on 5,000 COCO validation images on the host. | [Same-board comparison](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [Mixed-scene serial log](docs/performance-update/evidence/mixed-scene.log) · [Per-class scores](docs/performance-update/evidence/coco5000-by-class.csv) |
-
-## Model Conversion and Deployment Route
-
-The release changes the first ONNX-to-SavedModel conversion. It sets `optimization_for_gpu_delegate=False` on the same ONNX graph, then repeats ST quantization with the same calibration images and compiles for the NPU. Multiplication nodes fall from 332 to 68 with the original pretrained weights. [Graph and output comparison](docs/performance-update/README.md#模型結果)
+<details>
+<summary>Model conversion diagram, build steps and source files (stages 1–6)</summary>
 
 ```mermaid
 flowchart TD
@@ -133,9 +84,97 @@ flowchart TD
     L["First-stage bootloader"] --> R
 ```
 
-The first ONNX stage bridges the original PyTorch model to TensorFlow. The second is an internal compilation representation created by ST Edge AI after ST quantization. The exporter-produced INT8 file and the ST-quantized deployment file are preserved separately.
+The export used Ultralytics 8.3.157, ONNX 1.16.1 (opset 19), onnxslim 0.1.96, onnx2tf 1.26.3 and TensorFlow 2.18.0. The board build used ST Edge AI 4.0.1, STM32CubeIDE 2.2.0, GCC 14.3.1 and STM32CubeProgrammer 2.23.0. [Dependencies](requirements/) · [Engineering workflow](docs/engineering-workflow.md) · [Development and code index](docs/WORK_IMPLEMENTATION_INDEX.md)
 
-The recorded export toolchain uses Ultralytics 8.3.157, ONNX 1.16.1, opset 19, onnxslim 0.1.96, onnx2tf 1.26.3 and TensorFlow 2.18.0. The N6 build records identify ST Edge AI 4.0.1, STM32CubeIDE 2.2.0, GCC 14.3.1 and STM32CubeProgrammer 2.23.0.
+| Stage | Work | Code and records |
+| --- | --- | --- |
+| **1. Development platform, tools and upstream sources** | Prepare Ubuntu, STM32N6570-DK, camera, LCD and ST-LINK; distinguish power, debugging, serial communication and boot modes; pin development tools, both Python environments and upstream revisions. | [Tool versions](results/checkpoints/2026-09-09/source_versions.json) · [Environments](requirements/) · [Source map](docs/PUBLIC_SOURCE_MAP.md) |
+| **2. Original model export and ST INT8 quantization** | Establish YOLOv8n-seg image/webcam baselines, then complete **PyTorch → first ONNX → SavedModel → ST per-channel INT8 TFLite**. Calibrate with four COCO8-seg images; check 256 × 256 input, 80 classes, tensor shapes and quantization parameters; compare original, floating-point and quantized models. | [PC baseline](docs/pc_baseline.md) · [Export log](results/checkpoints/2026-09-09/logs/03_export_seg.log) · [Quantization settings](configs/yolov8n_seg_int8_int8.yaml) · [Quantization log](results/checkpoints/2026-09-09/logs/04_st_quantization_seg.log) · [Model comparison](scripts/check_seg_models_pc.sh) |
+| **3. Postprocessing adaptation and deployment checks** | Modify the Model Zoo generator to identify detection/prototype roles from shapes and map scales/zero points correctly; check 80 classes, 1,344 candidates, 32 coefficients and 64 × 64 prototypes while integrating upstream NMS and mask reconstruction. | [Modified generator](tools/model_zoo_overrides/instance_segmentation/tf/src/utils/gen_h_file.py) · [Header checker](scripts/check_n6_seg_header.py) |
+| **4. Neural-ART compilation and NPU code generation** | Correct generation arguments and memory-pool handling, using UINT8/NHWC for camera input. Complete **ST INT8 TFLite → ST internal ONNX / quantization metadata → Neural-ART → model code, weights and execution command data**, preserving scheduling and memory reports. | [Generation adaptation](tools/model_zoo_overrides/common/benchmarking/common_benchmark.py) · [Generation script](scripts/n6_benchmark_local.sh) · [Neural-ART profile](configs/n6_neuralart_baseline.json) |
+| **5. Runtime, memory placement and firmware flashing** | Align Cortex-M55 runtime headers/libraries, place model commands and postprocessing workspaces, correct image headers/alignment, and flash the bootloader, application, weights and command data for standalone boot. | [Build configuration](firmware/Application/STM32N6570-DK/STM32CubeIDE/.cproject) · [Linker script](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld) · [Image patch](patches/instance_segmentation_signing_alignment.patch) · [Deployment script](scripts/deploy_n6_seg.sh) |
+| **6. Camera, UART and person-region events** | Integrate capture, cache maintenance, inference, segmentation display, structured UART and person entry/exit events; add timing and failure handling, and retain the historical interrupt-driven UART experiment and restoration records. | [Main application](firmware/Application/STM32N6570-DK/Src/main.c) · [Camera pipeline](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c) · [Region events](firmware/Application/STM32N6570-DK/Inc/project_region_event.h) · [UART experiment](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
+
+</details>
+
+### Detection accuracy after quantization and deployment
+
+Once the first firmware could draw detections, the question was whether quantization or deployment changed them. Each image was run through the floating-point model on the computer (FP32), the quantized model on the computer (INT8), and that same quantized model on the board. The first pair isolates quantization and the second checks board deployment. All three used the same 256 × 256 RGB pixels encoded for each input type, and the same host postprocessor produced the boxes and masks.
+
+Four fixed images checked the raw outputs, boxes and masks. The scoring set contained **50 images with 59 visible person annotations**, with people present in 25 images and absent from 25. Person boxes and annotations were matched one to one with a minimum intersection over union (IoU) of 0.5. Precision measures how many reported people were correct. Recall measures how many of the 59 annotated people were found.
+
+| Execution target | True positives | False positives | Misses | Person precision | Person recall |
+|---|---:|---:|---:|---:|---:|
+| Host floating-point model (FP32) | 41 | 8 | 18 | 83.7% | 69.5% |
+| Host quantized model (INT8) | 41 | 6 | 18 | 87.2% | 69.5% |
+| STM32N6 quantized model (INT8) | **40** | **6** | **19** | **87.0%** | **67.8%** |
+
+**Both host models found 41 people. Quantization reduced false positives from 8 to 6. The board found 40 people, with 6 false positives.** Comparing predictions between the host and board INT8 runs yielded 45 matched person boxes. Mean IoU was **0.961 for boxes** and **0.959 for their masks**. [Fixed-image test method](docs/a2_validation_20260918/README.md) · [Per-image matching and scores](docs/a2_validation_20260918/regression50/evaluation.json)
+
+### Measure a full detection cycle on the original firmware
+
+The next question required the live camera. How long did it take before the LCD received another set of boxes and masks? The original firmware waited for a camera frame before running inference and postprocessing. Drawing and serial output also took time in that same update cycle. The board timed **1,000 complete detection cycles per scene** with and without a person present. Both runs set the camera background to **30 frames/s**. Only detection cycles were recorded, so an independent preview rate is unavailable for these runs.
+
+| Baseline on the board | No person | One person |
+|---|---:|---:|
+| Wait for a camera frame (ms/update) | 39.000 | **50.636** |
+| Model inference (ms/update) | 49.055 | **49.056** |
+| Segmentation postprocessing (ms/update) | 0.456 | 2.813 |
+| Serial results, events and timing logs (ms/update) | 7.091 | 13.942 |
+| Drawing and display submission (ms/update) | 3.027 | 6.260 |
+| **Complete detection cycle (ms/update)** | **99.539** | **123.971** |
+| **Detection updates/s** | **10.046** | **8.066** |
+
+With one person in view, a full update took **123.971 ms**. Waiting for a frame took **50.636 ms** and model inference took **49.056 ms**. Together they took **99.692 ms**, or **80.4%** of the cycle. A target of 25 overlay updates/s allows **40 ms** per update. Even if all capture waiting overlapped other work, inference alone would exceed that budget. Both the capture sequence and the model therefore needed changes. [Original firmware stage timings](docs/a3_performance_20260918/pipeline/baselines.json)
+
+One of the fixed images was also used to time 58 execution blocks in the compiled model. The two longest-running blocks accounted for **56.71%** of total block time. [Fixed-image and execution-block measurements](docs/a3_performance_20260918/README.md)
+
+<details>
+<summary>Memory allocation, rebuild and stability checks on the original firmware (stages 7–8)</summary>
+
+| Stage | Work | Code and records |
+| --- | --- | --- |
+| **7. Check detections, timing and memory allocation** | Compare three sets of model outputs on fixed images. Time full camera cycles and individual execution blocks, then reduce available NPU RAM and compare allocation, inference time and outputs. | [Model output checks](docs/a2_validation_20260918/README.md) · [Stage timings](docs/a3_performance_20260918/README.md) · [Memory comparison](docs/a4_memory_20260918/README.md) |
+| **8. Rebuild the firmware and verify board operation** | Pin the sources, patches and dependencies, run a clean build and verify flash readback. Board tests cover three cold boots, region entry/exit, a 30-minute stability retest, simulated capture timeout and production firmware restoration. | [Source and rebuild records](docs/a1_reproducible_20260918/README.md) · [Stability and fault tests](docs/a5_acceptance_20260919/README.md) · [Delivery index](docs/a5_acceptance_20260919/DELIVERY.md) |
+
+</details>
+
+### Change the model and camera pipeline to address the bottlenecks
+
+- **Reduce inference time.** The release uses the same ONNX graph and pretrained weights. It disables the GPU-specific export optimization (`optimization_for_gpu_delegate=False`) during conversion to SavedModel, then repeats quantization with the same four calibration images and recompiles. This removes 264 multiplication nodes across 66 activations, reducing the graph’s multiplication count from 332 to 68. [Graph comparison](docs/performance-update/README.md#模型結果)
+- **Keep the camera capturing during inference.** An extra 192 KiB buffer first allowed a new snapshot to start after the previous image was copied to the model input. The next version alternated two hardware capture buffers. Starting directly in continuous mode had timed out on the first frame, so the firmware takes one snapshot before enabling double buffering and retries the copy if the buffer switches mid-copy. [Capture and first-frame handling](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h)
+- **Reduce drawing and logging per update.** The renderer groups adjacent mask cells into horizontal runs and clears only the areas previously drawn on each foreground buffer. Timing is summarized every 1,000 updates, while person entry and exit events still go out immediately. [Overlay code](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h)
+
+A stationary person had triggered false exits, so the region test now uses the bottom center of the person box after clipping it to the visible image. For person boxes under 64 pixels in visible height within the 256 × 256 input, the score threshold drops from 0.25 to 0.20. Other classes retain their original threshold. [Region logic](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [Small-person threshold](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h)
+
+### Retest detection quality and update speed on the release
+
+Both floating-point export settings were checked on the original 50 images. The detection tensor and mask prototypes matched element for element on every image. With the same fixed image on the same board, inference took **48.844 ms** on the old quantized model and **31.517 ms** on the release model. A separate host test scored all 80 classes on 5,000 COCO validation images. The release achieved **74.25% precision** and **35.06% recall** overall. [Floating-point output comparison](docs/performance-update/README.md#模型結果) · [Same-board fixed-image test](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [Scores by class](docs/performance-update/evidence/coco5000-by-class.csv)
+
+With the camera back in the loop, background frames and overlay updates were counted separately. The first double-buffer version and the release with frame selection, region fixes and a small-person score rule were tested separately.
+
+| Board test | Camera background (frames/s) | Detection overlay (updates/s) |
+| --- | --- | --- |
+| First hardware double-buffer version, one person, 1,000 updates | 30.11 measured | 26.529 |
+| Release, one person at the original position, 1,000 updates | 30.11 measured | 25.284 |
+| Release, bottle, cup, person and table in view, 3,000 updates | 30.13 measured | 22.449 |
+| Release, 30.1-minute run, 47,000 updates | Set to 30, no concurrent background count | **26.003** average, **27.671** in the fastest 1,000-update window |
+
+[Single-person firmware measurements](docs/performance-update/README.md#單人韌體演進) · [Mixed-scene serial log](docs/performance-update/evidence/mixed-scene.log) · [Release endurance records](docs/performance-update/host-results.json)
+
+<details>
+<summary>Version-by-version changes, region fixes and test records (stages 9.1–9.6)</summary>
+
+| Stage | Work | Code and records |
+| --- | --- | --- |
+| **9.1. Re-export and quantize the same model** | Disable the GPU-delegate optimization when converting the same ONNX graph. Recalibrate on the same four images and compile the ST per-channel quantized model for the NPU. The graph has 264 fewer multiplications across 66 activations. | [Conversion script](scripts/compare_segmentation_exports.py) · [Graph and floating-point output comparison](docs/performance-update/README.md#模型結果) |
+| **9.2. Overlap capture and inference, reduce drawing and logging** | Add a 192 KiB capture buffer. Request the next snapshot as soon as the completed one is copied to the model input. Draw mask cells in horizontal runs and summarize timing every 1,000 updates while reporting region events immediately. | [Capture flow and buffer layout](docs/performance-update/README.md#先前重疊快照版本的實作與編譯) |
+| **9.3. Recover the first frame, double-buffer capture and update the overlay locally** | Starting directly in continuous mode timed out at frame zero. The firmware now takes one snapshot before starting hardware double buffering, retries copies across a buffer switch, and can resume snapshots after a capture fault. Each overlay page clears its own previously drawn regions. | [Capture and recovery](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h) · [Overlay updates](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h) |
+| **9.4. Prefer recent frames and fix false region exits** | Wait briefly when the next frame is almost ready. Single-person capture-to-display-submission latency at the 95th percentile fell from 66 to 58 ms. Use the person box’s horizontal center and clip its bottom edge to the image. Occupancy held through 1,000 stationary updates. | [Region logic](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [Board records](docs/performance-update/host-results.json) |
+| **9.5. Apply a lower score threshold to small person boxes** | A person box with visible height under 64 pixels in the 256 × 256 input gets a 0.20 threshold. Other people and all other classes use 0.25. Check misses and false positives on labeled images, then verify operation at the original position and at a distance. | [Score rule](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [Threshold comparison](docs/performance-update/README.md#單人場景與持續運作) |
+| **9.6. Validate the release and compare it with ST on the same board** | Run the same fixed inputs and two single-person windows per model. Measure 47,000 continuous and 3,000 mixed-scene updates on the release. Score all 80 classes on 5,000 COCO validation images on the host. | [Same-board comparison](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [Mixed-scene serial log](docs/performance-update/evidence/mixed-scene.log) · [Per-class scores](docs/performance-update/evidence/coco5000-by-class.csv) |
+
+</details>
 
 ## Camera, inference and display
 
@@ -205,7 +244,7 @@ The baseline firmware uses a **bare-metal main loop with camera interrupt callba
 | Failure handling | Check result validity and a 2,000 ms capture timeout; publish `INVALID` / `ERROR`, clear stale boxes and stop publishing detections until a manual reset |
 | Timing instrumentation | Record capture, input preparation, inference, postprocessing, region logic, UART, display, cache maintenance, full cycles and logging overhead |
 
-The UART `mask_pixels` field is a nonzero count from a 64 × 64 mask, not transmission of the full mask. The archived interrupt-driven UART experiment implements a ring queue, complete-line submission, reserved capacity for important messages and transfer statistics. Its deployment and restoration history is retained; the production A1 firmware uses blocking UART transmission, and no measured speedup is claimed for the historical experiment.
+The UART `mask_pixels` field is a nonzero count from a 64 × 64 mask, not transmission of the full mask. The archived interrupt-driven UART experiment implements a ring queue, complete-line submission, reserved capacity for important messages and transfer statistics. Its deployment and restoration history is retained; the original production firmware uses blocking UART transmission, and no measured speedup is claimed for the historical experiment.
 
 ## Source, Rebuild and Delivery Map
 
@@ -223,7 +262,7 @@ The UART `mask_pixels` field is a nonzero count from a 64 × 64 mask, not transm
 | [Public source map](docs/PUBLIC_SOURCE_MAP.md) | Mapping from the original project to the published source copies |
 | [Firmware delivery index](docs/a5_acceptance_20260919/DELIVERY.md) | Production image identifiers, component locations and flash addresses |
 
-The `firmware/` directory contains the core application source copies. Building uses the pinned official application, SDK and dependencies described in [A1](docs/a1_reproducible_20260918/README.md). Full models, raw tensors, SDK/runtime binaries and flashable images are traced through their original locations and hashes; this repository is not a complete offline build bundle. The original temporary terminal programs have not all been preserved as a complete rerunnable test suite.
+The `firmware/` directory contains the core application source copies. Building uses the pinned official application, SDK and dependencies described in the [source and rebuild report](docs/a1_reproducible_20260918/README.md). Full models, raw tensors, SDK/runtime binaries and flashable images are traced through their original locations and hashes; this repository is not a complete offline build bundle. The original temporary terminal programs have not all been preserved as a complete rerunnable test suite.
 
 ## Upstream Sources and Related Work
 
