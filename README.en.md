@@ -4,6 +4,8 @@
 
 The STM32N6570-DK boots from external flash and runs a 256 × 256 YOLOv8n-seg model on its Neural-ART NPU. It draws boxes and individual masks for 80 COCO classes over a **live camera preview of about 30 frames/s**. In a 30.1-minute run, the demonstration firmware (`small_person_1`) delivered **26.003 detection overlay updates/s on average and 27.671 updates/s in its fastest complete 1,000-update window**.
 
+[Detection quality after quantization and deployment (A2)](#a2-detection-quality-after-quantization-and-deployment) · [Why the original firmware managed only 8.066 single-person updates/s (A3)](#a3-where-the-original-firmware-spent-its-time)
+
 ![Bounding boxes and instance masks for a person, laptop, cup and bottle on the STM32N6570-DK](assets/demo/stm32n6-instance-segmentation.jpg)
 
 ## Project Goal and Deliverables
@@ -15,6 +17,43 @@ The deliverables include application source, Model Zoo adaptation patches, model
 **Firmware packaging compatibility in ST’s example. From STM32CubeProgrammer v2.21, packaging this STM32N6 application with a v2.3 image header requires explicit alignment. ST’s manual instructions include `--align`. The instance segmentation example’s v2.3.1 automated deployment configuration still uses the earlier command. This project sets `-of 0x80000000` and `-align` with v2.23.0, checks the application payload byte for byte at file offset `0x400` (1,024 bytes), and verifies the result by flash readback and three cold boots.** [ST manual instructions](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/README.md#program-the-firmware-in-the-external-flash) · [ST deployment configuration](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/stmaic_STM32N6570-DK.conf#L46) · [Packaging patch](patches/instance_segmentation_signing_alignment.patch) · [Payload check](docs/publication_supplement_20261113/uart_it/deploy_20260914_060547_683657/deploy_uart_it_v1.py#L66-L68) · [Flash readback](docs/a1_reproducible_20260918/flash_manifest.json) · [Cold boots](docs/a5_acceptance_20260919/cold_boots.json)
 
 ## Development and board validation
+
+### A2 Detection quality after quantization and deployment
+
+Running the same image through three versions separates two questions. Comparing the host FP32 and INT8 TFLite models shows what changed after quantization. Comparing the same INT8 model on the host and on the STM32N6 shows what changed after compilation for the board. All three receive the same 256 × 256 RGB pixels encoded for their respective input types. A common host postprocessor turns each model’s raw outputs into boxes and masks.
+
+Four fixed images were used to check raw outputs, boxes and masks. The regression then scored **50 images with 59 visible person annotations**. Half the images contained people and half had none. A predicted person box had to match an annotation with at least 0.5 intersection over union (IoU). Each annotation could match at most once.
+
+| Execution target | True positives | False positives | Misses | Person precision | Person recall |
+|---|---:|---:|---:|---:|---:|
+| Host floating-point model (FP32) | 41 | 8 | 18 | 83.7% | 69.5% |
+| Host quantized model (INT8) | 41 | 6 | 18 | 87.2% | 69.5% |
+| STM32N6 quantized model (INT8) | **40** | **6** | **19** | **87.0%** | **67.8%** |
+
+**Quantization preserved the true-positive count on these 59 people. After compilation for the board, the model found one fewer person than host INT8.** Comparing the predictions across the two INT8 targets gave 45 matched person boxes. Mean IoU across these pairs was **0.961 for boxes** and **0.959 for masks**. [A2 test method](docs/a2_validation_20260918/README.md) · [Per-image matches and scores](docs/a2_validation_20260918/regression50/evaluation.json)
+
+Stage 9 reused the 50 images to compare two floating-point export settings. Detection and mask-prototype outputs were element-for-element identical on every image. A separate host evaluation measured release precision and recall across **all 80 classes on 5,000 validation images**. [Re-export comparison](docs/performance-update/README.md#模型結果) · [Per-class scores](docs/performance-update/evidence/coco5000-by-class.csv)
+
+### A3 Where the original firmware spent its time
+
+The original firmware captured, inferred, drew and logged each frame in sequence. A3 timed **1,000 complete detection cycles per scene** with and without a person present. Both runs configured the camera background preview at **30 frames/s**. They did not retain a separate preview frame count.
+
+| Baseline on the board | No person | One person |
+|---|---:|---:|
+| Wait for a camera frame (ms/update) | 39.000 | **50.636** |
+| Model inference (ms/update) | 49.055 | **49.056** |
+| Segmentation postprocessing (ms/update) | 0.456 | 2.813 |
+| Serial results, events and timing logs (ms/update) | 7.091 | 13.942 |
+| Drawing and display submission (ms/update) | 3.027 | 6.260 |
+| **Complete detection cycle (ms/update)** | **99.539** | **123.971** |
+| **Detection updates/s** | **10.046** | **8.066** |
+
+**With one person in frame, capture wait and inference together took 99.692 ms, or 80.4% of the full cycle.** Delivering 25 detection updates/s leaves **40 ms per update**. Even with capture fully overlapped, the old model took about 49 ms for inference alone. These measurements led to two changes. [A3 stage timings](docs/a3_performance_20260918/pipeline/baselines.json) · [Fixed-input and execution-block profiling](docs/a3_performance_20260918/README.md)
+
+- **Shorten inference.** A3 profiled 58 model execution blocks using one fixed A2 image. The two longest accounted for 56.71% of total block time. The release re-exported the same ONNX graph with GPU-delegate optimization disabled, then ran ST quantization and compilation again. A later test using the same board and fixed image measured **48.844 ms** per inference for the old model and **31.517 ms** for the release. [Fixed-input comparison](docs/performance-update/README.md#三個模型在同一塊開發板的比較)
+- **Overlap capture and inference, and reduce drawing and logging.** Hardware double buffering lets the camera acquire the next frame while the NPU processes the current one. The firmware reports timing every 1,000 updates, merges mask draws and clears only previously drawn regions. In its first single-person test, hardware double buffering delivered **30.11 preview frames/s and 26.529 detection overlay updates/s** in the same window. [Measurements by firmware version](docs/performance-update/README.md#單人韌體演進)
+
+### Development stages and source
 
 Stages 1–8 establish the original system and its A1–A5 baselines. Stages 9.1–9.6 trace the model rebuild, the camera and display fixes, and validation on the board. [Development and code index](docs/WORK_IMPLEMENTATION_INDEX.md)
 
