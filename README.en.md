@@ -2,7 +2,13 @@
 
 [繁體中文](README.md) | **English**
 
-The STM32N6570-DK boots from external flash and runs a 256 × 256 YOLOv8n-seg model on its Neural-ART NPU. It draws boxes and individual masks for 80 COCO classes over a **live camera preview of about 30 frames/s**. In a 30.1-minute run, the demonstration firmware (`small_person_1`) delivered **26.003 detection overlay updates/s on average and 27.671 updates/s in its fastest complete 1,000-update window**.
+This project uses **edge computing** to recognize and segment objects in live camera video on an STM32N6 microcontroller. When powered on, the STM32N6570-DK boots from external flash. The microcontroller analyzes the camera image locally and overlays the results on the live view on its own LCD.
+
+Point the camera at a laptop, a cup on a desk or a person walking into view. For each object it recognizes, the display shows its name, draws a box around its location and overlays a colored mask that follows its shape. If it detects two cups, each cup gets its own box and mask. This is **instance segmentation**. The firmware also reports an entry or exit event over its serial port when a marked region gains its first person or the last person leaves.
+
+The camera feeds two paths. One keeps the live background on the LCD moving. The other supplies **256 × 256 RGB images** to the on-chip neural processing unit (NPU), which runs **YOLOv8n-seg**. The model uses 8-bit integer quantization (INT8) and supports the **80 COCO object classes**. The NPU can process one image while the camera captures the next. The project also compares detection results on the same images before quantization, after quantization on a computer, and after deployment to the board.
+
+In a single-person test, the demonstration firmware (`small_person_1`) delivered **30.11 camera preview frames/s**. The foreground boxes and masks update with each new inference result. A separate **30.1-minute** board run recorded **47,000 overlay updates**, averaging **26.003 updates/s** and reaching **27.671 updates/s** over its fastest stretch of 1,000 consecutive updates. [Board measurements and test conditions](docs/performance-update/README.md#單人場景與持續運作)
 
 [Detection quality after quantization and deployment (A2)](#a2-detection-quality-after-quantization-and-deployment) · [Why the original firmware managed only 8.066 single-person updates/s (A3)](#a3-where-the-original-firmware-spent-its-time)
 
