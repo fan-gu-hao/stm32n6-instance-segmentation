@@ -10,9 +10,35 @@ The STM32N6570-DK boots from external flash and runs a 256 × 256 YOLOv8n-seg mo
 
 ## Project Goal and Deliverables
 
-The model processes **256 × 256 RGB input** for **80-class instance segmentation**, and the board displays object classes, bounding boxes and individual masks. It publishes structured results over UART and detects people entering or leaving a defined region. Camera capture, inference, postprocessing and display run on the board.
+After a power cycle, the board boots from external NOR flash. The firmware and model persist in flash. The application uses **Load and Run (LRUN)** and executes from on-chip SRAM.
+
+The model processes **256 × 256 RGB input** for **80-class instance segmentation**, and the board displays object classes, bounding boxes and individual masks. It publishes structured results over UART and detects people entering or leaving a defined region. Camera capture, synchronous inference and postprocessing run on the board. The LCD background layer shows the live camera preview while the foreground layer draws boxes and masks.
 
 The deliverables include application source, Model Zoo adaptation patches, model and deployment configurations, operational scripts, pinned versions, and records of correctness, performance, memory allocation, rebuilds and board operation.
+
+### From power-on to the first camera frame
+
+1. **The chip loads the first-stage bootloader (FSBL).** With both boot switches to the left on the STM32N6570-DK, the on-chip boot ROM reads the boot image from external NOR flash at `0x70000000`, loads it into on-chip SRAM2 and transfers control to the FSBL. [Boot diagram](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/Doc/Boot-Overview.md#boot-from-flash-with-first-stage-boot-loader)
+2. **The FSBL copies the application into on-chip SRAM.** It enables the CPU caches, sets up clocks and pins, and puts the NOR flash on XSPI2 into memory-mapped mode so the CPU can read it by address. It copies the application image (`app_signed.bin`), including its header, from `0x70100000` to `0x34000000`. [Load addresses](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Projects/STM32N6570-DK/Templates/Template_FSBL_LRUN/FSBL/Inc/stm32_extmem_conf.h#L71-L99)
+3. **The FSBL switches the interrupt vector table and stack.** It points the vector table offset register (VTOR) to `0x34000400`, loads the main stack pointer (MSP) from the first entry and branches to the reset handler named by the second entry. The application’s `Reset_Handler` sets its stack limit, calls `SystemInit()` and initializes C runtime data before entering `main()`. [Handoff code](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261) · [Application startup](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/gcc/startup_stm32n657xx_fsbl.s#L58-L100)
+4. **The application starts the camera and inference pipeline.** Its code is now running from on-chip SRAM, so `SystemInit()` can reset XSPI2 and its multiplexer (XSPIM). In `main()`, `Hardware_init()` initializes and maps external PSRAM on XSPI1 for the camera and display buffers, then maps the NOR flash on XSPI2 again for model data. The application initializes the neural network, postprocessing, camera and LCD, then starts the continuous preview. [Controller reset](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/system_stm32n6xx_fsbl.c#L248-L255) · [Memory setup](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L461-L505) · [Preview startup](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L184-L221)
+
+<details>
+<summary>Boot addresses, memory use and cold-boot verification</summary>
+
+| Memory and address | Role in the demonstration firmware |
+| --- | --- |
+| External NOR `0x70100400` → on-chip SRAM `0x34000400` | The vector table begins `0x400` bytes (1,024 bytes) into the image. After the copy, its first entry holds the initial stack top `0x34100000`. The next entry at `0x34000404` holds the reset handler address. |
+| External NOR `0x70380000` and `0x71380000` | These regions hold model weights and NPU execution commands, respectively. The application image can be updated separately. A model change can update the corresponding data regions. |
+| External PSRAM, 16 MiB starting at `0x91000000` | The linker reserves this application workspace for buffers including camera capture, the LCD background and its foreground overlays. |
+
+[Vector table and stack layout](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld#L3-L28) · [External RAM section](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld#L152-L164) · [Flash layout](docs/a5_acceptance_20260919/DELIVERY.md#L20-L25)
+
+During handoff the FSBL suspends the SysTick interrupt and disables the boot-time caches. It saves PRIMASK, masks configurable interrupts, switches vector tables, clears the old stack limit (MSPLIM) and loads the application stack. It then restores PRIMASK and branches to the reset handler. [Handoff code](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261)
+
+The demonstration firmware sets the CPU to 800 MHz, the NPU to 1 GHz and the peripheral bus clock (HCLK) to 200 MHz. In the original A5 tests, the operator power-cycled the board three times. Each run recorded about 30 seconds of serial output and confirmed that the display kept updating. [Demonstration clock settings](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [Cold-boot records](docs/a5_acceptance_20260919/cold_boots.json)
+
+</details>
 
 **Firmware packaging compatibility in ST’s example. From STM32CubeProgrammer v2.21, packaging this STM32N6 application with a v2.3 image header requires explicit alignment. ST’s manual instructions include `--align`. The instance segmentation example’s v2.3.1 automated deployment configuration still uses the earlier command. This project sets `-of 0x80000000` and `-align` with v2.23.0, checks the application payload byte for byte at file offset `0x400` (1,024 bytes), and verifies the result by flash readback and three cold boots.** [ST manual instructions](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/README.md#program-the-firmware-in-the-external-flash) · [ST deployment configuration](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/stmaic_STM32N6570-DK.conf#L46) · [Packaging patch](patches/instance_segmentation_signing_alignment.patch) · [Payload check](docs/publication_supplement_20261113/uart_it/deploy_20260914_060547_683657/deploy_uart_it_v1.py#L66-L68) · [Flash readback](docs/a1_reproducible_20260918/flash_manifest.json) · [Cold boots](docs/a5_acceptance_20260919/cold_boots.json)
 

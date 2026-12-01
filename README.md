@@ -11,10 +11,35 @@ STM32N6570-DK 從外部快閃記憶體獨立啟動，以神經網路加速器（
 ## 系統功能與驗證範圍
 
 - 在板上處理 **256 × 256 RGB** 模型輸入，辨識 **80 類物件**，輸出類別、位置與每個物件的分割遮罩。
-- 串接攝影機擷取、同步推論、分割後處理與 LCD 畫面更新，讓系統從外部快閃記憶體獨立啟動。
+- 斷電重上後可獨立開機。韌體與模型保存在外部 NOR 快閃記憶體，應用程式採**載入後執行（Load and Run，LRUN）**，在晶片內部靜態記憶體（SRAM）運行。
+- 串接攝影機擷取、同步推論與分割後處理。液晶螢幕（LCD）的背景圖層持續顯示相機預覽，前景圖層疊上辨識框與分割遮罩。
 - 透過結構化串列資料傳回影格與物件資訊，並加入人物進入／離開指定區域的狀態判定。
 - 完成模型正確性、完整處理週期、記憶體配置、來源重建與板端穩定性檢查。
 - 保存操作方法、程式修改、工具版本、模型雜湊、實驗結果與失敗紀錄，形成可追溯的公開專案。
+
+### 從上電到第一張相機畫面
+
+1. **晶片載入第一階段啟動程式（FSBL）。** STM32N6570-DK 的兩個開機開關向左時，上電後由晶片內建開機程式（Boot ROM）從外部 NOR 的 `0x70000000` 讀取啟動映像，載入內部 SRAM2，再交給 FSBL 執行。[開機流程圖](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/Doc/Boot-Overview.md#boot-from-flash-with-first-stage-boot-loader)
+2. **FSBL 把展示韌體搬進內部 SRAM。** FSBL 啟用處理器快取、設定時脈與腳位，將第二組高速序列介面（XSPI2）上的 NOR 設為記憶體映射模式，讓處理器能按位址讀取快閃記憶體。它把應用映像（`app_signed.bin`）連同標頭，從 `0x70100000` 複製到 `0x34000000`。[載入位址設定](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Projects/STM32N6570-DK/Templates/Template_FSBL_LRUN/FSBL/Inc/stm32_extmem_conf.h#L71-L99)
+3. **切換中斷向量表與堆疊。** FSBL 把向量表位址暫存器（VTOR）設為 `0x34000400`，用表中第一格設定主堆疊指標（MSP），再跳到第二格指定的重設處理函式（`Reset_Handler`）。應用程式接著設定自己的堆疊下限、執行系統初始化（`SystemInit()`）、準備 C 語言的全域資料，才進入 `main()`。[交接程式](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261) · [應用啟動程式](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/gcc/startup_stm32n657xx_fsbl.s#L58-L100)
+4. **應用程式啟動相機與辨識。** 此時程式已在內部 SRAM 執行，`SystemInit()` 可以重設 XSPI2 及其多工器（XSPIM）。進入 `main()` 後，`Hardware_init()` 透過 XSPI1 初始化並映射外部擬靜態記憶體（PSRAM），供相機與顯示緩衝區讀寫，再透過 XSPI2 重新映射 NOR 以讀取模型資料。主程式隨後初始化神經網路、分割後處理、相機與 LCD，啟動連續預覽。[控制器重設](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/system_stm32n6xx_fsbl.c#L248-L255) · [展示版記憶體初始化](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L461-L505) · [相機預覽入口](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L184-L221)
+
+<details>
+<summary>查看開機位址、記憶體用途與斷電驗證</summary>
+
+| 記憶體與位址 | 在展示版的用途 |
+| --- | --- |
+| 外部 NOR `0x70100400` → 內部 SRAM `0x34000400` | 應用向量表位於映像起點後 `0x400`（1,024 位元組）。搬移後，第一格存放初始堆疊頂端 `0x34100000`，下一格 `0x34000404` 存放重設處理函式入口。 |
+| 外部 NOR `0x70380000`、`0x71380000` | 分別保存模型權重與神經網路加速器（NPU）的執行命令。應用映像可單獨更新，更換模型時可一併更新對應的資料區。 |
+| 外部 PSRAM `0x91000000` 起的 16 MiB | 連結腳本保留給應用的外部工作區，用來存放相機取像緩衝區、LCD 背景和前景疊圖緩衝區。 |
+
+[應用向量表與堆疊配置](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld#L3-L28) · [外部記憶體區段](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld#L152-L164) · [燒錄配置](docs/a5_acceptance_20260919/DELIVERY.md#L20-L25)
+
+交接時，FSBL 暫停系統計時中斷（SysTick）並停用啟動階段的快取。它保存中斷遮罩（PRIMASK），暫時遮蔽一般中斷，切換向量表，清除舊的堆疊下限（MSPLIM）並載入應用堆疊，最後恢復原中斷遮罩並跳轉。[交接程式](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261)
+
+展示版接手後，將中央處理器設為 800 MHz、NPU 設為 1 GHz、主要周邊匯流排（HCLK）設為 200 MHz。原始 A5 驗收另做了三次斷電冷開機，每次觀察約 30 秒串列輸出，三次均確認螢幕影像持續更新。[展示版時脈](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [三次冷開機紀錄](docs/a5_acceptance_20260919/cold_boots.json)
+
+</details>
 
 **修正 ST 官方範例的韌體封裝版本相容性。STM32CubeProgrammer 自 v2.21 起，封裝這款 STM32N6 應用映像（v2.3 標頭）時須明確指定對齊。ST 手動操作說明已加入 `--align`，實例分割範例 v2.3.1 的自動部署設定仍沿用舊指令。本專案在 v2.23.0 明確設定 `-of 0x80000000` 與 `-align`，逐位元組確認應用程式從映像檔偏移 `0x400`（1,024 位元組）開始，並以燒錄讀回及三次斷電冷開機驗證。** [ST 手動指令](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/README.md#program-the-firmware-in-the-external-flash) · [ST 自動部署設定](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/stmaic_STM32N6570-DK.conf#L46) · [專案封裝修正](patches/instance_segmentation_signing_alignment.patch) · [映像位元組核對](docs/publication_supplement_20261113/uart_it/deploy_20260914_060547_683657/deploy_uart_it_v1.py#L66-L68) · [燒錄讀回](docs/a1_reproducible_20260918/flash_manifest.json) · [三次冷開機](docs/a5_acceptance_20260919/cold_boots.json)
 
