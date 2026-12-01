@@ -2,33 +2,9 @@
 
 [繁體中文](README.md) | **English**
 
-The STM32N6570-DK boots from external flash, captures camera frames, identifies 80 COCO object classes and draws an individual mask for each detection. The demonstration firmware (`small_person_1`) runs a 256 × 256 YOLOv8n-seg model on the Neural-ART NPU. **It delivers 25.112 detection updates/s in a single-person scene and 22.449 updates/s with a bottle, cup, person and table in view.**
+The STM32N6570-DK boots from external flash and runs a 256 × 256 YOLOv8n-seg model on its Neural-ART NPU. It draws boxes and individual masks for 80 COCO classes over a **live camera preview of about 30 frames/s**. In a 30.1-minute run, the demonstration firmware (`small_person_1`) delivered **26.003 detection overlay updates/s on average and 27.671 updates/s in its fastest complete 1,000-update window**.
 
 ![Bounding boxes and instance masks for a person, laptop, cup and bottle on the STM32N6570-DK](assets/demo/stm32n6-instance-segmentation.jpg)
-
-### Camera, inference and display
-
-In the original single-person run, sequential capture with per-frame diagnostics delivered 7.60 updates/s. Overlapping capture and inference brought this to 20.10 updates/s. The current release adds hardware double buffering and partial overlay updates. [Firmware versions and test conditions](docs/performance-update/README.md#單人韌體演進)
-
-- Hardware double buffering lets the camera capture the next frame while the processor works. The application copies a completed frame to the NPU input and retries a copy that crosses a buffer switch. Frame numbers and timestamps follow the image through the decision and display stages.
-- Disabling the GPU-delegate optimization during export from the same ONNX graph removes 264 multiplication nodes at 66 activation sites. After ST per-channel quantization and compilation, fixed-input inference takes 31.517 ms on the board, down from 48.844 ms.
-- The display combines adjacent mask cells into horizontal runs and clears previously drawn regions. Occupancy uses the bottom center of the visible person box. Region events are reported immediately and timing is summarized every 1,000 updates. [Implementation and measurements](docs/performance-update/README.md)
-
-## Comparison with ST's reference YOLOv8n-seg model
-
-All three quantized files share the architecture, 256 × 256 input and 80-class INT8 specification. Their hashes identify the individual artifacts. Each ran on the same STM32N6570-DK with the same clocks, camera application, postprocessing and display policy. Inference is the mean of 30 synchronous calls after two warmups on a fixed image. Live throughput uses two 1,000-update windows per model.
-
-| Measurement | Previous project model | Current project model | ST reference model |
-|---|---:|---:|---:|
-| On-board inference (ms) | 48.844 | **31.517** | 31.719 |
-| On-board single-person updates/s | 17.223 | **25.112** | 25.110 |
-| Host precision, 5,000 images and 80 classes | 75.30% | **74.25%** | 71.70% |
-| Host recall, 5,000 images and 80 classes | 34.56% | **35.06%** | 35.54% |
-| Host mean mask IoU over matched detections | 0.7545 | **0.7550** | 0.7505 |
-
-The host evaluation counted 31,652 individually annotated objects visible after the center crop at the deployed score thresholds. The current model found 150 fewer objects than ST and produced 591 fewer false positives. A separate 3,000-update mixed-scene run on the current firmware averaged 31.503 ms for inference, 5.390 ms for postprocessing and 4.431 ms for drawing and display submission. Mask IoU averages only detections matched to a same-class ground-truth box. The ST on-board comparison covers the fixed input and single-person scene. All three models use the project's score thresholds of 0.25 generally and 0.20 for small people. ST's deployment example sets the general threshold to 0.50. [ST quantized model](https://github.com/stm32-hotspot/ultralytics/blob/be7d885c94ed8fafe00f03776e5f9e5fcde61dd1/examples/YOLOv8-STEdgeAI/stedgeai_models/segmentation/yolov8n_256_quant_pc_ii_seg_coco-st.tflite) · [ST deployment example](https://github.com/STMicroelectronics/stm32ai-modelzoo-services/blob/a07f68a173bb42169e0dea9dbe0ae3a73f9e35a3/instance_segmentation/config_file_examples/deployment_n6_yolov8n_seg_config.yaml) · [Per-class results](docs/performance-update/evidence/coco5000-by-class.csv) · [Test conditions](docs/performance-update/README.md)
-
-[Demonstration firmware source](firmware/small_person_1/) · [Rebuild and flash](docs/performance-update/README.md#重建展示韌體)
 
 ## Project Goal and Deliverables
 
@@ -36,9 +12,11 @@ The model processes **256 × 256 RGB input** for **80-class instance segmentatio
 
 The deliverables include application source, Model Zoo adaptation patches, model and deployment configurations, operational scripts, pinned versions, and records of correctness, performance, memory allocation, rebuilds and board operation.
 
+**Firmware packaging compatibility in ST’s example. From STM32CubeProgrammer v2.21, packaging this STM32N6 application with a v2.3 image header requires explicit alignment. ST’s manual instructions include `--align`. The instance segmentation example’s v2.3.1 automated deployment configuration still uses the earlier command. This project sets `-of 0x80000000` and `-align` with v2.23.0, checks the application payload byte for byte at file offset `0x400` (1,024 bytes), and verifies the result by flash readback and three cold boots.** [ST manual instructions](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/README.md#program-the-firmware-in-the-external-flash) · [ST deployment configuration](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/stmaic_STM32N6570-DK.conf#L46) · [Packaging patch](patches/instance_segmentation_signing_alignment.patch) · [Payload check](docs/publication_supplement_20261113/uart_it/deploy_20260914_060547_683657/deploy_uart_it_v1.py#L66-L68) · [Flash readback](docs/a1_reproducible_20260918/flash_manifest.json) · [Cold boots](docs/a5_acceptance_20260919/cold_boots.json)
+
 ## Development and board validation
 
-Stages 1–8 establish the system and the A1–A5 baselines. Stage 9 builds on that work with the demonstration firmware and the same-board ST comparison. [Development and code index](docs/WORK_IMPLEMENTATION_INDEX.md)
+Stages 1–8 establish the original system and its A1–A5 baselines. Stages 9.1–9.6 trace the model rebuild, the camera and display fixes, and validation on the board. [Development and code index](docs/WORK_IMPLEMENTATION_INDEX.md)
 
 | Stage | Work | Code and records |
 | --- | --- | --- |
@@ -50,9 +28,16 @@ Stages 1–8 establish the system and the A1–A5 baselines. Stage 9 builds on t
 | **6. Camera, UART and person-region events** | Integrate capture, cache maintenance, inference, segmentation display, structured UART and person entry/exit events; add timing and failure handling, and retain the historical interrupt-driven UART experiment and restoration records. | [Main application](firmware/Application/STM32N6570-DK/Src/main.c) · [Camera pipeline](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c) · [Region events](firmware/Application/STM32N6570-DK/Inc/project_region_event.h) · [UART experiment](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
 | **7. A2–A4: Correctness, performance and memory validation** | **A2:** four fixed inputs, three model-output sets and a 50-image regression; **A3:** camera-stage timing, repeated inference and execution-block bottleneck analysis; **A4:** reduce available NPU RAM and compare allocation, execution time and output equality. | [A2 correctness](docs/a2_validation_20260918/README.md) · [A3 performance](docs/a3_performance_20260918/README.md) · [A4 memory](docs/a4_memory_20260918/README.md) |
 | **8. A1 and A5: Source rebuild and board acceptance** | **A1:** pin sources, patches and dependencies, verify restoration, clean-build in the existing environment and check flash readback; **A5:** three cold boots, controlled entry/exit, a 30-minute stability retest, simulated capture timeout and production firmware restoration, retaining failed-run records and the delivery index. | [A1 rebuild](docs/a1_reproducible_20260918/README.md) · [A5 acceptance](docs/a5_acceptance_20260919/README.md) · [Delivery index](docs/a5_acceptance_20260919/DELIVERY.md) |
-| **9. Demonstration firmware and same-board reference comparison** | Re-export the model, integrate double-buffered capture, partial overlay updates and clipped person-box decisions. Verify fixed-input inference, live throughput, a 30-minute run and all-class host detection over 5,000 images. | [Stage 9 implementation and results](docs/performance-update/README.md) |
+| **9.1. Re-export and quantize the same model** | Disable the GPU-delegate optimization when converting the same ONNX graph. Recalibrate on the same four images and compile the ST per-channel quantized model for the NPU. The graph has 264 fewer multiplications across 66 activations. | [Conversion script](scripts/compare_segmentation_exports.py) · [Graph and floating-point output comparison](docs/performance-update/README.md#模型結果) |
+| **9.2. Overlap capture and inference, reduce drawing and logging** | Add a 192 KiB capture buffer. Request the next snapshot as soon as the completed one is copied to the model input. Draw mask cells in horizontal runs and summarize timing every 1,000 updates while reporting region events immediately. | [Capture flow and buffer layout](docs/performance-update/README.md#先前重疊快照版本的實作與編譯) |
+| **9.3. Recover the first frame, double-buffer capture and update the overlay locally** | Starting directly in continuous mode timed out at frame zero. The firmware now takes one snapshot before starting hardware double buffering, retries copies across a buffer switch, and can resume snapshots after a capture fault. Each overlay page clears its own previously drawn regions. | [Capture and recovery](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h) · [Overlay updates](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h) |
+| **9.4. Prefer recent frames and fix false region exits** | Wait briefly when the next frame is almost ready. Single-person capture-to-display-submission latency at the 95th percentile fell from 66 to 58 ms. Use the person box’s horizontal center and clip its bottom edge to the image. Occupancy held through 1,000 stationary updates. | [Region logic](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [Board records](docs/performance-update/host-results.json) |
+| **9.5. Apply a lower score threshold to small person boxes** | A person box with visible height under 64 pixels in the 256 × 256 input gets a 0.20 threshold. Other people and all other classes use 0.25. Check misses and false positives on labeled images, then verify operation at the original position and at a distance. | [Score rule](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [Threshold comparison](docs/performance-update/README.md#單人場景與持續運作) |
+| **9.6. Validate the release and compare it with ST on the same board** | Run the same fixed inputs and two single-person windows per model. Measure 47,000 continuous and 3,000 mixed-scene updates on the release. Score all 80 classes on 5,000 COCO validation images on the host. | [Same-board comparison](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [Mixed-scene serial log](docs/performance-update/evidence/mixed-scene.log) · [Per-class scores](docs/performance-update/evidence/coco5000-by-class.csv) |
 
 ## Model Conversion and Deployment Route
+
+The release changes the first ONNX-to-SavedModel conversion. It sets `optimization_for_gpu_delegate=False` on the same ONNX graph, then repeats ST quantization with the same calibration images and compiles for the NPU. Multiplication nodes fall from 332 to 68 with the original pretrained weights. [Graph and output comparison](docs/performance-update/README.md#模型結果)
 
 ```mermaid
 flowchart TD
@@ -80,6 +65,35 @@ flowchart TD
 The first ONNX stage bridges the original PyTorch model to TensorFlow. The second is an internal compilation representation created by ST Edge AI after ST quantization. The exporter-produced INT8 file and the ST-quantized deployment file are preserved separately.
 
 The recorded export toolchain uses Ultralytics 8.3.157, ONNX 1.16.1, opset 19, onnxslim 0.1.96, onnx2tf 1.26.3 and TensorFlow 2.18.0. The N6 build records identify ST Edge AI 4.0.1, STM32CubeIDE 2.2.0, GCC 14.3.1 and STM32CubeProgrammer 2.23.0.
+
+## Camera, inference and display
+
+The release (`small_person_1`) streams new camera frames to the background layer while the foreground receives fresh boxes and masks after each detection. **In 30.1 minutes it submitted 47,000 overlays, averaging 26.003 updates/s and reaching 27.671 updates/s in the fastest complete 1,000-update window.** Preview frame counts come from the camera’s background path. The LCD panel’s scan refresh rate is a separate measurement. [All 47 windows](docs/performance-update/host-results.json) · [Background frame counter](firmware/small_person_1/Application/STM32N6570-DK/Src/app_camerapipeline.c)
+
+- **The camera keeps capturing during inference.** Hardware alternates between two capture buffers. The processor copies a completed frame into the NPU input and retries if the buffer switches during the copy. The first hardware double-buffer version recorded **30.11 preview frames/s and 26.529 detection updates/s** in the same single-person window. [Measurements by firmware version](docs/performance-update/README.md#單人韌體演進)
+- **The model takes less time per image.** Re-exporting removed four multiplication nodes at each of 66 SiLU activations. Fixed-input inference on the same board fell from **48.844 ms** on the previous model to **31.517 ms** on the release. [Same-board model comparison](docs/performance-update/README.md#三個模型在同一塊開發板的比較)
+- **The overlay redraws only affected areas.** The application combines adjacent mask cells into horizontal runs and clears previously drawn areas on each overlay page. With a bottle, cup, person and table in view, the same 133.639 seconds yielded **4,027 background frames (30.13 frames/s)** and **3,000 detection overlays (22.449 updates/s)**. [Serial record from that scene](docs/performance-update/evidence/mixed-scene.log)
+
+## Comparison with ST's reference YOLOv8n-seg model
+
+All three quantized files share the architecture, 256 × 256 input and 80-class INT8 specification. Their hashes identify the individual artifacts. Each ran on the same STM32N6570-DK with the same clocks, camera application, postprocessing and display policy. Inference is the mean of 30 synchronous calls after two warmups on a fixed image. Live overlay throughput uses two single-person windows of 1,000 updates per model.
+
+| Measurement | Previous project model | Current project model | ST reference model |
+|---|---:|---:|---:|
+| On-board inference (ms) | 48.844 | **31.517** | 31.719 |
+| Camera background preview setting (frames/s) | 30 | 30 | 30 |
+| Same-run camera capture cadence (estimated from inference-path frame IDs, frames/s) | ≈30.1 | ≈30.1 | ≈30.1 |
+| Background preview counter (separate single-person run, frames/s) | No independent record | **30.11** | No independent record |
+| On-board single-person detection overlay (updates/s) | 17.223 | **25.112** | 25.110 |
+| Host precision, 5,000 images and 80 classes | 75.30% | **74.25%** | 71.70% |
+| Host recall, 5,000 images and 80 classes | 34.56% | **35.06%** | 35.54% |
+| Host mean mask IoU over matched detections | 0.7545 | **0.7550** | 0.7505 |
+
+The three same-board runs retain inference-path frame IDs, which give an estimate of camera capture cadence. The background preview has its own frame counter. In a separate single-person run it counted 1,191 frames in 39.551 seconds on the current model. [How the two rates are measured](docs/performance-update/README.md#相機背景與辨識疊圖的計時方式)
+
+The host evaluation counted 31,652 individually annotated objects visible after the center crop at the deployed score thresholds. The current model found 150 fewer objects than ST and produced 591 fewer false positives. A separate 3,000-update mixed-scene run on the current firmware delivered 30.13 preview frames/s and 22.449 overlay updates/s. It averaged 31.503 ms for inference, 5.390 ms for postprocessing and 4.431 ms for drawing and display submission. Mask IoU averages only detections matched to a same-class ground-truth box. The ST on-board comparison covers the fixed input and single-person scene. All three models use the project's score thresholds of 0.25 generally and 0.20 for small people. ST's deployment example sets the general threshold to 0.50. [ST quantized model](https://github.com/stm32-hotspot/ultralytics/blob/be7d885c94ed8fafe00f03776e5f9e5fcde61dd1/examples/YOLOv8-STEdgeAI/stedgeai_models/segmentation/yolov8n_256_quant_pc_ii_seg_coco-st.tflite) · [ST deployment example](https://github.com/STMicroelectronics/stm32ai-modelzoo-services/blob/a07f68a173bb42169e0dea9dbe0ae3a73f9e35a3/instance_segmentation/config_file_examples/deployment_n6_yolov8n_seg_config.yaml) · [Per-class results](docs/performance-update/evidence/coco5000-by-class.csv) · [Test conditions](docs/performance-update/README.md)
+
+[Demonstration firmware source](firmware/small_person_1/) · [Rebuild and flash](docs/performance-update/README.md#重建展示韌體)
 
 ## Tensor Interfaces and Postprocessing Adaptation
 
@@ -156,7 +170,7 @@ The follow-up [STM32N6 Voice-Guided Object Finder](https://github.com/fan-gu-hao
 | --- | --- | --- |
 | **A1 — Source freeze and rebuild** | Restore and hash-check 100 modified/new source files and three binary dependencies; clean-build the production project, verify model command data and flash readback, and confirm operation after power cycling | [A1](docs/a1_reproducible_20260918/README.md) |
 | **A2 — Model correctness and regression** | Four-image tensor/backend/postprocessing analysis, followed by 50 fixed images with 59 person annotations; N6 person precision **0.870**, recall **0.678**; matched PC INT8/N6 person boxes and masks have mean IoU **0.961 / 0.959** | [A2](docs/a2_validation_20260918/README.md) |
-| **A3 — Pipeline and model profiling** | Analyze 1,000 full cycles per scene; camera processing including logs is **8.066–10.046 frames/s**. Check output equality across **35 inferences** and measure **58 execution blocks**; the two largest account for **56.71%** of profiled block time. General-mode mean inference over 30 runs, excluding warmup, is **48.6066 ms** | [A3](docs/a3_performance_20260918/README.md) |
+| **A3 — Pipeline and model profiling** | Analyze 1,000 full cycles per scene; detection processing including logging delivers **8.066–10.046 updates/s**. The camera preview was set to 30 frames/s. This run did not retain a preview frame count. Check output equality across **35 inferences** and measure **58 execution blocks**; the two largest account for **56.71%** of profiled block time. General-mode mean inference over 30 runs, excluding warmup, is **48.6066 ms** | [A3](docs/a3_performance_20260918/README.md) |
 | **A4 — Controlled memory allocation** | Reduce the npuRAM6 allocation limit from **448 to 320 KiB**; compiler-reported physical RAM pool usage falls by **162.5625 KiB**; both outputs for 50 images remain byte-for-byte identical to the original N6 baseline | [A4](docs/a4_memory_20260918/README.md) |
 | **A5 — Board operation and failure handling** | Complete three cold boots, three controlled entry/exit trials, a fresh-boot 30-minute stability retest, simulated capture timeout and production firmware restoration | [A5](docs/a5_acceptance_20260919/README.md) |
 

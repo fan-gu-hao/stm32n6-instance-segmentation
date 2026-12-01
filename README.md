@@ -2,33 +2,9 @@
 
 **繁體中文** | [English](README.en.md)
 
-STM32N6570-DK 從外部快閃記憶體獨立啟動，在板上擷取影像、辨識 COCO 的 80 類物件，並在螢幕上畫出每個物件的輪廓。展示韌體（`small_person_1`）使用 256 × 256 的 YOLOv8n-seg 與神經網路加速器（NPU）。**單人場景每秒更新 25.112 次，瓶子、杯子、人與桌子同時入鏡時為 22.449 次。**
+STM32N6570-DK 從外部快閃記憶體獨立啟動，以神經網路加速器（NPU）執行 256 × 256 的 YOLOv8n-seg，在相機畫面上標出 80 類物件的位置與輪廓。**相機背景預覽約 30 幀／秒。** 展示版（`small_person_1`）連續運作 30.1 分鐘，**辨識疊圖平均每秒更新 26.003 次，最快的完整千幀視窗達 27.671 次／秒。**
 
 ![STM32N6570-DK 顯示人物、筆電、杯子與瓶子的辨識框和分割遮罩](assets/demo/stm32n6-instance-segmentation.jpg)
-
-### 攝影機、推論與顯示如何配合
-
-早期逐幀輸出紀錄的循序韌體，單人實測為 7.60 幀／秒。改成取像與推論重疊後達到 20.10 幀／秒，再以硬體雙緩衝及局部疊圖完成目前的展示版。[各版實測與條件](docs/performance-update/README.md#單人韌體演進)
-
-- **讓相機接著拍下一張。** 相機以硬體雙緩衝持續取像，主程式選取已完成的影格並複製給 NPU。複製若跨過換幀就重試，影格序號與時間戳用來核對判定和顯示用了哪一張圖。
-- **縮短模型運算。** 同一份 ONNX 關閉針對圖形處理器的匯出最佳化，再由 ST 工具逐通道量化及編譯。66 處活化函數的轉換少了 264 個乘法節點。同板固定輸入的推論時間從 48.844 降至 31.517 毫秒。
-- **控制每次更新的工作量。** 遮罩按橫列合併連續區段，更新疊圖時清除前次繪製涉及的區域。人物區域判定採用畫面可見框的底邊中心，進出事件即時回報，效能每 1,000 次更新彙總一次。[實作演進與實機紀錄](docs/performance-update/README.md)
-
-## 與 ST 官方 YOLOv8n-seg 參考模型比較
-
-三份模型採用相同架構、256 × 256 輸入與 80 類、8 位元整數（INT8）量化規格，各自的量化檔可由雜湊識別。板上測試共用同一塊 STM32N6570-DK、相機程式、後處理與顯示設定。固定圖暖機兩次後取 30 次同步推論的平均，單人更新率則各收兩個 1,000 幀視窗。
-
-| 指標 | 本專案舊模型 | 本專案目前模型 | ST 官方參考模型 |
-|---|---:|---:|---:|
-| 同板純推論時間（毫秒） | 48.844 | **31.517** | 31.719 |
-| 同板單人更新率（幀／秒） | 17.223 | **25.112** | 25.110 |
-| 電腦端 5,000 張、80 類整體精確率 | 75.30% | **74.25%** | 71.70% |
-| 電腦端 5,000 張、80 類整體召回率 | 34.56% | **35.06%** | 35.54% |
-| 電腦端已配對物件的平均遮罩交並比（IoU） | 0.7545 | **0.7550** | 0.7505 |
-
-電腦評分採用展示版的分數門檻，中央裁切後共有 31,652 個可見的逐件標註。與 ST 相比，本專案目前模型少找對 150 個物件，也少了 591 個誤報。多物件場景另以展示版在板上量了 3,000 幀，平均每幀推論 31.503、後處理 5.390、繪製與提交 4.431 毫秒。遮罩分數只平均同類辨識框成功配對的物件。ST 的板端對照涵蓋固定圖及單人場景。三個模型都採用本專案的一般分數門檻 0.25，小人物放寬至 0.20。ST 官方部署範例的一般門檻為 0.50。[ST 量化模型](https://github.com/stm32-hotspot/ultralytics/blob/be7d885c94ed8fafe00f03776e5f9e5fcde61dd1/examples/YOLOv8-STEdgeAI/stedgeai_models/segmentation/yolov8n_256_quant_pc_ii_seg_coco-st.tflite) · [ST 部署範例](https://github.com/STMicroelectronics/stm32ai-modelzoo-services/blob/a07f68a173bb42169e0dea9dbe0ae3a73f9e35a3/instance_segmentation/config_file_examples/deployment_n6_yolov8n_seg_config.yaml) · [80 類逐項成績](docs/performance-update/evidence/coco5000-by-class.csv) · [同板量測方法](docs/performance-update/README.md)
-
-[展示版韌體原始碼](firmware/small_person_1/) · [重建與燒錄](docs/performance-update/README.md#重建展示韌體)
 
 ## 系統功能與驗證範圍
 
@@ -38,9 +14,11 @@ STM32N6570-DK 從外部快閃記憶體獨立啟動，在板上擷取影像、辨
 - 完成模型正確性、完整處理週期、記憶體配置、來源重建與板端穩定性檢查。
 - 保存操作方法、程式修改、工具版本、模型雜湊、實驗結果與失敗紀錄，形成可追溯的公開專案。
 
+**修正 ST 官方範例的韌體封裝版本相容性。STM32CubeProgrammer 自 v2.21 起，封裝這款 STM32N6 應用映像（v2.3 標頭）時須明確指定對齊。ST 手動操作說明已加入 `--align`，實例分割範例 v2.3.1 的自動部署設定仍沿用舊指令。本專案在 v2.23.0 明確設定 `-of 0x80000000` 與 `-align`，逐位元組確認應用程式從映像檔偏移 `0x400`（1,024 位元組）開始，並以燒錄讀回及三次斷電冷開機驗證。** [ST 手動指令](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/README.md#program-the-firmware-in-the-external-flash) · [ST 自動部署設定](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/stmaic_STM32N6570-DK.conf#L46) · [專案封裝修正](patches/instance_segmentation_signing_alignment.patch) · [映像位元組核對](docs/publication_supplement_20261113/uart_it/deploy_20260914_060547_683657/deploy_uart_it_v1.py#L66-L68) · [燒錄讀回](docs/a1_reproducible_20260918/flash_manifest.json) · [三次冷開機](docs/a5_acceptance_20260919/cold_boots.json)
+
 ## 開發流程與實機驗證
 
-階段 1～8 建立原始系統與 A1～A5 基準。階段 9 接續優化展示韌體，並在相同條件下重測舊模型與 ST 官方模型。[完整工作與程式索引](docs/WORK_IMPLEMENTATION_INDEX.md)
+階段 1～8 建立原始系統與 A1～A5 基準。階段 9.1～9.6 接續記錄模型重建、相機與顯示的修正，以及展示版上板後的驗證。[完整工作與程式索引](docs/WORK_IMPLEMENTATION_INDEX.md)
 
 | 階段 | 工作內容 | 程式與紀錄 |
 | --- | --- | --- |
@@ -52,11 +30,18 @@ STM32N6570-DK 從外部快閃記憶體獨立啟動，在板上擷取影像、辨
 | **6．攝影機、串列通訊與人物區域事件** | 整合影像擷取、快取維護、推論、分割顯示、結構化 UART 與人物進出事件；加入分段計時及失效處理，保存串列中斷傳送的歷史實驗與還原紀錄。 | [主程式](firmware/Application/STM32N6570-DK/Src/main.c)、[攝影機流程](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c)、[區域事件](firmware/Application/STM32N6570-DK/Inc/project_region_event.h)、[串列實驗](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
 | **7．A2～A4：模型正確性、效能與記憶體驗證** | **A2**：四張固定輸入、三組模型輸出與 50 張回歸比較；**A3**：攝影機分段計時、重複推論及逐區塊瓶頸分析；**A4**：縮減 NPU RAM 可分配容量，對照記憶體、時間與輸出一致性。 | [A2 正確性](docs/a2_validation_20260918/README.md)、[A3 效能](docs/a3_performance_20260918/README.md)、[A4 記憶體](docs/a4_memory_20260918/README.md) |
 | **8．A1、A5：來源重建與板端運作驗收** | **A1**：固定來源、修補與相依檔，完成還原核對、既有環境乾淨重建及燒錄讀回；**A5**：三次冷啟動、人物進出、30 分鐘長測重測、模擬擷取逾時與正式韌體恢復，保存失敗紀錄及交付索引。 | [A1 重建](docs/a1_reproducible_20260918/README.md)、[A5 驗收](docs/a5_acceptance_20260919/README.md)、[交付索引](docs/a5_acceptance_20260919/DELIVERY.md) |
-| **9．展示韌體與 ST 同板比較** | 重新匯出量化模型，導入硬體雙緩衝取像、局部疊圖及可見人物框判定。驗證單人與多物件幀率、30 分鐘連續運作、固定圖板端輸出，以及電腦端 5,000 張全類別辨識。 | [階段 9 實作與實測](docs/performance-update/README.md) |
+| **9.1．從同一模型重新匯出與量化** | 沿用同一份 ONNX，關閉圖形處理器（GPU）專用匯出最佳化。以相同四張影像重新校正，經 ST 逐通道量化後編譯給 NPU。66 處活化函數合計省去 264 個乘法節點。 | [轉換程式](scripts/compare_segmentation_exports.py) · [圖結構與浮點輸出比對](docs/performance-update/README.md#模型結果) |
+| **9.2．讓取像、推論重疊，精簡遮罩與紀錄** | 新增 192 KiB 取像緩衝區，將本幀複製給模型後，立即要求下一張快照。遮罩按橫列合併填色，逐幀除錯紀錄改為每 1,000 次更新彙總，進出事件仍即時回報。 | [取像流程與緩衝區](docs/performance-update/README.md#先前重疊快照版本的實作與編譯) |
+| **9.3．修復首幀逾時，啟用硬體雙緩衝與局部疊圖** | 直接從連續取像啟動曾在第 0 幀逾時。改為先取得一張快照，再切換硬體雙緩衝。遇到跨幀複製就重試，擷取異常可退回快照。前景只清除該緩衝頁上次畫過的區域。 | [取像與退回快照](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_hw_capture.h) · [疊圖更新](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_overlay_damage.h) |
+| **9.4．選取較新的影格，修正站定時誤報離開** | 下一張影格即將完成時短暫等待，單人測試的取像完成至顯示提交延遲第 95 百分位從 66 降至 58 毫秒。人物區域判定改用框的水平中心與裁切至畫面內的底邊，站定 1,000 次更新均維持占用。 | [區域判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [單人實機紀錄](docs/performance-update/host-results.json) |
+| **9.5．只放寬畫面中較小的人物框** | 在 256 × 256 輸入中，可見框高度小於 64 像素的人物採用 0.20 信心門檻，其餘人物與其他類別使用 0.25。以標註圖比較漏檢與誤報，再於原站位及遠距驗證。 | [分數判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [門檻比較](docs/performance-update/README.md#單人場景與持續運作) |
+| **9.6．驗證展示版，與 ST 官方模型同板比較** | 三模型各跑相同固定輸入與兩個單人千幀視窗。展示版另量 47,000 次連續更新及 3,000 次多物件更新，並用 5,000 張 COCO 驗證圖在電腦評分全部 80 類。 | [三模型同板實測](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [多物件原始紀錄](docs/performance-update/evidence/mixed-scene.log) · [逐類成績](docs/performance-update/evidence/coco5000-by-class.csv) |
 
 ## 模型轉換與產碼路線
 
 兩段 ONNX 各有用途：第一段把原始 PyTorch 模型帶入 TensorFlow 匯出流程；第二段是 ST 編譯器接收量化 TFLite 後產生的內部表示。**正式部署的是 ST 從 SavedModel 另行量化的模型。**
+
+展示版的修改發生在第一段 ONNX 轉為 SavedModel 時。使用同一份 ONNX，只將 `optimization_for_gpu_delegate` 設為 `False`，再用相同校正圖重跑 ST 量化與 NPU 編譯。轉換後的乘法節點從 332 個降到 68 個，沿用原本的預訓練權重。[轉換前後的運算圖與輸出比對](docs/performance-update/README.md#模型結果)
 
 ```mermaid
 flowchart TD
@@ -87,6 +72,35 @@ flowchart TD
 ```
 
 匯出流程記錄使用 Ultralytics 8.3.157、ONNX 1.16.1／算子集（opset）19、onnxslim 0.1.96、onnx2tf 1.26.3 與 TensorFlow 2.18.0。工具與環境來源分別保存在[套件清單](requirements/)及[工程流程](docs/engineering-workflow.md)。
+
+## 攝影機、推論與顯示如何配合
+
+展示版（`small_person_1`）讓相機背景持續更新，辨識完成時才在前景畫出新的框與遮罩。**30.1 分鐘長測共提交 47,000 次辨識疊圖，平均 26.003 次／秒，最快的完整千幀視窗達 27.671 次／秒。** 背景幀率由相機預覽管線每完成一張影像計數，液晶面板的掃描更新率需另行量測。[47 個千幀視窗](docs/performance-update/host-results.json) · [背景影格計數](firmware/small_person_1/Application/STM32N6570-DK/Src/app_camerapipeline.c)
+
+- **相機在推論期間繼續拍攝。** 硬體輪流寫入兩個取像緩衝區。主程式挑一張完成的影像複製給 NPU，若複製時發生換幀便重試。首次採用硬體雙緩衝的單人測試，同一視窗量得背景 **30.11 幀／秒**、辨識 **26.529 次／秒**。[逐版實測](docs/performance-update/README.md#單人韌體演進)
+- **模型縮短每張影像的運算時間。** 重新匯出後，66 處活化函數（SiLU）各少 4 個乘法節點。同板固定輸入的推論從舊模型 **48.844 毫秒**降至展示版 **31.517 毫秒**。[模型與同板比較](docs/performance-update/README.md#三個模型在同一塊開發板的比較)
+- **疊圖只重繪用到的部分。** 遮罩按橫列合併連續區段，前景只清除該緩衝頁上次畫過的區域。瓶子、杯子、人與桌子同時入鏡時，133.639 秒內收到 **4,027 張背景影像（30.13 幀／秒）**，同時提交 **3,000 次辨識疊圖（22.449 次／秒）**。[同場景串列紀錄](docs/performance-update/evidence/mixed-scene.log)
+
+## 與 ST 官方 YOLOv8n-seg 參考模型比較
+
+三份模型採用相同架構、256 × 256 輸入與 80 類、8 位元整數（INT8）量化規格，各自的量化檔可由雜湊識別。板上測試共用同一塊 STM32N6570-DK、相機程式、後處理與顯示設定。固定圖暖機兩次後取 30 次同步推論的平均，單人辨識疊圖更新率則各收兩個 1,000 次更新的視窗。
+
+| 指標 | 本專案舊模型 | 本專案目前模型 | ST 官方參考模型 |
+|---|---:|---:|---:|
+| 同板純推論時間（毫秒） | 48.844 | **31.517** | 31.719 |
+| 相機背景預覽設定（幀／秒） | 30 | 30 | 30 |
+| 同板相機取像速率（由辨識管線的影格序號估算，幀／秒） | 約 30.1 | 約 30.1 | 約 30.1 |
+| 背景預覽直接計數（另輪單人實測，幀／秒） | 無獨立紀錄 | **30.11** | 無獨立紀錄 |
+| 同板單人辨識疊圖更新（次／秒） | 17.223 | **25.112** | 25.110 |
+| 電腦端 5,000 張、80 類整體精確率 | 75.30% | **74.25%** | 71.70% |
+| 電腦端 5,000 張、80 類整體召回率 | 34.56% | **35.06%** | 35.54% |
+| 電腦端已配對物件的平均遮罩交並比（IoU） | 0.7545 | **0.7550** | 0.7505 |
+
+三模型同板測試保存了辨識取像的影格序號，可用來估算相機取像節奏。背景預覽另有專用計數器，展示版在獨立單人測試中，39.551 秒收到 1,191 張背景影像。這筆實測只列在目前模型欄。[背景與疊圖的計時方式](docs/performance-update/README.md#相機背景與辨識疊圖的計時方式)
+
+電腦評分採用展示版的分數門檻，中央裁切後共有 31,652 個可見的逐件標註。與 ST 相比，本專案目前模型少找對 150 個物件，也少了 591 個誤報。展示版另測 3,000 次多物件更新，背景 30.13 幀／秒、辨識疊圖 22.449 次／秒，平均每次推論 31.503、後處理 5.390、繪製與提交 4.431 毫秒。遮罩分數只平均同類辨識框成功配對的物件。ST 的板端對照涵蓋固定圖及單人場景。三個模型都採用本專案的一般分數門檻 0.25，小人物放寬至 0.20。ST 官方部署範例的一般門檻為 0.50。[ST 量化模型](https://github.com/stm32-hotspot/ultralytics/blob/be7d885c94ed8fafe00f03776e5f9e5fcde61dd1/examples/YOLOv8-STEdgeAI/stedgeai_models/segmentation/yolov8n_256_quant_pc_ii_seg_coco-st.tflite) · [ST 部署範例](https://github.com/STMicroelectronics/stm32ai-modelzoo-services/blob/a07f68a173bb42169e0dea9dbe0ae3a73f9e35a3/instance_segmentation/config_file_examples/deployment_n6_yolov8n_seg_config.yaml) · [80 類逐項成績](docs/performance-update/evidence/coco5000-by-class.csv) · [同板量測方法](docs/performance-update/README.md)
+
+[展示版韌體原始碼](firmware/small_person_1/) · [重建與燒錄](docs/performance-update/README.md#重建展示韌體)
 
 ## 模型介面與後處理適配
 
@@ -152,7 +166,7 @@ flowchart TD
 | --- | --- | --- |
 | **A1：來源與重建** | 固定官方基底與修補；還原核對 100 份來源及三份二進位相依，完成既有環境乾淨重建與燒錄讀回。 | [A1 報告](docs/a1_reproducible_20260918/README.md) |
 | **A2：模型正確性** | 四張固定輸入的數值／後端／框／遮罩分析，再進行 50 張人物回歸。N6 人物精確率 **0.870**、召回率 **0.678**；電腦 INT8 為 **0.872／0.695**。電腦 INT8 與 N6 已配對人物的平均框／遮罩交並比（IoU）為 **0.961／0.959**。 | [A2 報告](docs/a2_validation_20260918/README.md) |
-| **A3：效能與瓶頸** | 兩次暖機、30 次一般模式及三次逐區塊量測，核對 35 次輸出。一般推論平均 **48.6066 毫秒**；58 個量測區塊的前兩項占 **56.71%**。無人／一人場景各量測 1000 個完整週期，含日誌的處理速率約 **8.066～10.046 幀／秒**。 | [A3 報告](docs/a3_performance_20260918/README.md) |
+| **A3：效能與瓶頸** | 兩次暖機、30 次一般模式及三次逐區塊量測，核對 35 次輸出。一般推論平均 **48.6066 毫秒**；58 個量測區塊的前兩項占 **56.71%**。無人／一人場景各量測 1000 個完整週期，含日誌的辨識處理速率約 **8.066～10.046 次／秒**。相機背景設定為 30 幀／秒，這輪未保存預覽完成幀計數。 | [A3 報告](docs/a3_performance_20260918/README.md) |
 | **A4：記憶體配置** | 將 npuRAM6 可分配容量 **448 → 320 KiB**，編譯器回報的實體 RAM 池已用量減少 **162.5625 KiB**；50 張板端輸出與原 N6 基準逐位元組一致。 | [A4 報告](docs/a4_memory_20260918/README.md) |
 | **A5：板端驗收** | 三次冷啟動、三次人物進出、30 分鐘穩定性重測與模擬擷取逾時檢查通過；確認失效提示、清除舊框與停止發布結果，最後恢復正式韌體。 | [A5 報告](docs/a5_acceptance_20260919/README.md) |
 
