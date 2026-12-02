@@ -12,7 +12,7 @@ In a single-person test, the demonstration firmware (`small_person_1`) delivered
 
 ![Live camera view on the STM32N6570-DK with boxes and colored masks over a person, a bottle, a cup and a tablet](assets/demo/stm32n6-instance-segmentation.jpg)
 
-The boxes mark object locations, and the colored masks show which parts of the image belong to each object. The person is green, the bottle yellow and the cup pink. The tablet at the lower left has a purple mask and is labeled `laptop` by the model.
+The boxes mark object locations, and the colored masks show which parts of the image belong to each object. Green marks the person, yellow the bottle, pink the cup and purple the tablet.
 
 ## Project Goal and Deliverables
 
