@@ -28,8 +28,7 @@
 3. **切換中斷向量表與堆疊。** FSBL 把向量表位址暫存器（VTOR）設為 `0x34000400`，用表中第一格設定主堆疊指標（MSP），再跳到第二格指定的重設處理函式（`Reset_Handler`）。應用程式接著設定自己的堆疊下限、執行系統初始化（`SystemInit()`）、準備 C 語言的全域資料，才進入 `main()`。[交接程式](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261) · [應用啟動程式](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/gcc/startup_stm32n657xx_fsbl.s#L58-L100)
 4. **應用程式啟動相機與辨識。** 此時程式已在內部 SRAM 執行，`SystemInit()` 可以重設 XSPI2 及其多工器（XSPIM）。進入 `main()` 後，`Hardware_init()` 透過 XSPI1 初始化並映射外部擬靜態記憶體（PSRAM），供相機與顯示緩衝區讀寫，再透過 XSPI2 重新映射 NOR 以讀取模型資料。主程式隨後初始化神經網路、分割後處理、相機與 LCD，啟動連續預覽。[控制器重設](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/system_stm32n6xx_fsbl.c#L248-L255) · [展示版記憶體初始化](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L461-L505) · [相機預覽入口](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L184-L221)
 
-<details>
-<summary>查看開機位址、記憶體用途與斷電驗證</summary>
+#### 開機位址、記憶體用途與斷電驗證
 
 | 記憶體與位址 | 在展示版的用途 |
 | --- | --- |
@@ -42,8 +41,6 @@
 交接時，FSBL 暫停系統計時中斷（SysTick）並停用啟動階段的快取。它保存中斷遮罩（PRIMASK），暫時遮蔽一般中斷，切換向量表，清除舊的堆疊下限（MSPLIM）並載入應用堆疊，最後恢復原中斷遮罩並跳轉。[交接程式](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261)
 
 展示版接手後，將中央處理器設為 800 MHz、NPU 設為 1 GHz、主要周邊匯流排（HCLK）設為 200 MHz。原始韌體的開機驗收包含三次斷電冷開機，每次觀察約 30 秒串列輸出，三次均確認螢幕影像持續更新。[展示版時脈](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [三次冷開機紀錄](docs/a5_acceptance_20260919/cold_boots.json)
-
-</details>
 
 **修正 ST 官方範例的韌體封裝版本相容性。STM32CubeProgrammer 自 v2.21 起，封裝這款 STM32N6 應用映像（v2.3 標頭）時須明確指定對齊。ST 手動操作說明已加入 `--align`，實例分割範例 v2.3.1 的自動部署設定仍沿用舊指令。本專案在 v2.23.0 明確設定 `-of 0x80000000` 與 `-align`，逐位元組確認應用程式從映像檔偏移 `0x400`（1,024 位元組）開始，並以燒錄讀回及三次斷電冷開機驗證。** [ST 手動指令](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/README.md#program-the-firmware-in-the-external-flash) · [ST 自動部署設定](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/stmaic_STM32N6570-DK.conf#L46) · [專案封裝修正](patches/instance_segmentation_signing_alignment.patch) · [映像位元組核對](docs/publication_supplement_20261113/uart_it/deploy_20260914_060547_683657/deploy_uart_it_v1.py#L66-L68) · [燒錄讀回](docs/a1_reproducible_20260918/flash_manifest.json) · [三次冷開機](docs/a5_acceptance_20260919/cold_boots.json)
 
@@ -59,8 +56,7 @@
 
 將這些產物接進韌體後，攝影機提供 256 × 256 彩色影像，後處理程式把模型的兩組輸出還原成物件框與遮罩，螢幕才有可顯示的辨識結果。應用程式、啟動映像與模型資料燒入外部快閃記憶體後，便能讓同一塊板子獨立開機，接受後續的固定圖與相機測試。
 
-<details>
-<summary>展開模型轉換圖、建置步驟與對應程式（階段 1～6）</summary>
+#### 模型轉換圖、建置步驟與對應程式（階段 1～6）
 
 ```mermaid
 flowchart TD
@@ -101,8 +97,6 @@ flowchart TD
 | **5．執行期、記憶體配置與韌體燒錄** | 對齊 Cortex-M55 執行期與標頭，配置模型命令及後處理工作區；修正映像標頭／對齊，完成啟動程式、應用、權重與命令資料燒錄，以及獨立開機。 | [建置組態](firmware/Application/STM32N6570-DK/STM32CubeIDE/.cproject)、[連結腳本](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld)、[映像修補](patches/instance_segmentation_signing_alignment.patch)、[部署腳本](scripts/deploy_n6_seg.sh) |
 | **6．攝影機、串列通訊與人物區域事件** | 整合影像擷取、快取維護、推論、分割顯示、結構化 UART 與人物進出事件；加入分段計時及失效處理，保存串列中斷傳送的歷史實驗與還原紀錄。 | [主程式](firmware/Application/STM32N6570-DK/Src/main.c)、[攝影機流程](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c)、[區域事件](firmware/Application/STM32N6570-DK/Inc/project_region_event.h)、[串列實驗](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
 
-</details>
-
 ### 模型量化上板後的辨識準確度
 
 第一版能畫出物件框之後，先檢查轉換過程是否改變了辨識結果。同一張圖分別交給電腦上的浮點模型（FP32）、電腦上的量化模型（INT8）以及板上的同一個量化模型。前兩組用來觀察量化的影響，後兩組用來觀察編譯上板的影響。三組使用相同的 256 × 256 RGB 像素，各自依輸入型別編碼，再由同一套電腦後處理產生框與遮罩。
@@ -135,15 +129,12 @@ flowchart TD
 
 為了再看清模型內部的耗時，從先前的固定圖中選一張，對 58 個已編譯的執行區塊分別計時。最耗時的兩個區塊合計占區塊總時間的 **56.71%**。[固定輸入與執行區塊量測](docs/a3_performance_20260918/README.md)
 
-<details>
-<summary>展開原始韌體的記憶體、重建與穩定性檢查（階段 7～8）</summary>
+#### 原始韌體的記憶體、重建與穩定性檢查（階段 7～8）
 
 | 階段 | 工作內容 | 程式與紀錄 |
 | --- | --- | --- |
 | **7．檢查辨識結果、執行時間與記憶體配置** | 用固定圖比對三組模型輸出，量測相機完整週期與模型執行區塊，再縮減可分配給 NPU 的記憶體，比對占用量、推論時間與輸出。 | [模型輸出比對](docs/a2_validation_20260918/README.md) · [分段計時](docs/a3_performance_20260918/README.md) · [記憶體配置對照](docs/a4_memory_20260918/README.md) |
 | **8．重建韌體並驗證板端運作** | 固定來源、修補及相依檔，乾淨重建後核對燒錄讀回。板端驗收包含三次冷開機、人物進出、30 分鐘長測重測、模擬擷取逾時及正式韌體恢復。 | [來源與重建紀錄](docs/a1_reproducible_20260918/README.md) · [穩定性與故障驗收](docs/a5_acceptance_20260919/README.md) · [交付索引](docs/a5_acceptance_20260919/DELIVERY.md) |
-
-</details>
 
 ### 依據瓶頸修改模型與取像流程
 
@@ -168,8 +159,7 @@ flowchart TD
 
 [單人逐版實測](docs/performance-update/README.md#單人韌體演進) · [多物件串列紀錄](docs/performance-update/evidence/mixed-scene.log) · [展示版長測紀錄](docs/performance-update/host-results.json)
 
-<details>
-<summary>展開逐版實作、區域判定修正與測試紀錄（階段 9.1～9.6）</summary>
+#### 逐版實作、區域判定修正與測試紀錄（階段 9.1～9.6）
 
 | 階段 | 工作內容 | 程式與紀錄 |
 | --- | --- | --- |
@@ -179,8 +169,6 @@ flowchart TD
 | **9.4．選取較新的影格，修正站定時誤報離開** | 下一張影格即將完成時短暫等待，單人測試的取像完成至顯示提交延遲第 95 百分位從 66 降至 58 毫秒。人物區域判定改用框的水平中心與裁切至畫面內的底邊，站定 1,000 次更新均維持占用。 | [區域判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [單人實機紀錄](docs/performance-update/host-results.json) |
 | **9.5．只放寬畫面中較小的人物框** | 在 256 × 256 輸入中，可見框高度小於 64 像素的人物採用 0.20 信心門檻，其餘人物與其他類別使用 0.25。以標註圖比較漏檢與誤報，再於原站位及遠距驗證。 | [分數判定](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [門檻比較](docs/performance-update/README.md#單人場景與持續運作) |
 | **9.6．驗證展示版，與 ST 官方模型同板比較** | 三模型各跑相同固定輸入與兩個單人千幀視窗。展示版另量 47,000 次連續更新及 3,000 次多物件更新，並用 5,000 張 COCO 驗證圖在電腦評分全部 80 類。 | [三模型同板實測](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [多物件原始紀錄](docs/performance-update/evidence/mixed-scene.log) · [逐類成績](docs/performance-update/evidence/coco5000-by-class.csv) |
-
-</details>
 
 ## 攝影機、推論與顯示如何配合
 

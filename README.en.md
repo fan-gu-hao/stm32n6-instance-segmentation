@@ -27,8 +27,7 @@ The deliverables include application source, Model Zoo adaptation patches, model
 3. **The FSBL switches the interrupt vector table and stack.** It points the vector table offset register (VTOR) to `0x34000400`, loads the main stack pointer (MSP) from the first entry and branches to the reset handler named by the second entry. The application’s `Reset_Handler` sets its stack limit, calls `SystemInit()` and initializes C runtime data before entering `main()`. [Handoff code](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261) · [Application startup](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/gcc/startup_stm32n657xx_fsbl.s#L58-L100)
 4. **The application starts the camera and inference pipeline.** Its code is now running from on-chip SRAM, so `SystemInit()` can reset XSPI2 and its multiplexer (XSPIM). In `main()`, `Hardware_init()` initializes and maps external PSRAM on XSPI1 for the camera and display buffers, then maps the NOR flash on XSPI2 again for model data. The application initializes the neural network, postprocessing, camera and LCD, then starts the continuous preview. [Controller reset](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/b99b83fe4fcd66c9fa11b6f6528bf9215dc55ab2/STM32Cube_FW_N6/Drivers/CMSIS/Device/ST/STM32N6xx/Source/Templates/system_stm32n6xx_fsbl.c#L248-L255) · [Memory setup](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L461-L505) · [Preview startup](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L184-L221)
 
-<details>
-<summary>Boot addresses, memory use and cold-boot verification</summary>
+#### Boot addresses, memory use and cold-boot verification
 
 | Memory and address | Role in the demonstration firmware |
 | --- | --- |
@@ -41,8 +40,6 @@ The deliverables include application source, Model Zoo adaptation patches, model
 During handoff the FSBL suspends the SysTick interrupt and disables the boot-time caches. It saves PRIMASK, masks configurable interrupts, switches vector tables, clears the old stack limit (MSPLIM) and loads the application stack. It then restores PRIMASK and branches to the reset handler. [Handoff code](https://github.com/STMicroelectronics/STM32CubeN6/blob/v1.3.0/Middlewares/ST/STM32_ExtMem_Manager/boot/stm32_boot_lrun.c#L207-L261)
 
 The demonstration firmware sets the CPU to 800 MHz, the NPU to 1 GHz and the peripheral bus clock (HCLK) to 200 MHz. In the original firmware acceptance test, the operator power-cycled the board three times. Each run recorded about 30 seconds of serial output and confirmed that the display kept updating. [Demonstration clock settings](firmware/small_person_1/Application/STM32N6570-DK/Src/main.c#L975-L999) · [Cold-boot records](docs/a5_acceptance_20260919/cold_boots.json)
-
-</details>
 
 **Firmware packaging compatibility in ST’s example. From STM32CubeProgrammer v2.21, packaging this STM32N6 application with a v2.3 image header requires explicit alignment. ST’s manual instructions include `--align`. The instance segmentation example’s v2.3.1 automated deployment configuration still uses the earlier command. This project sets `-of 0x80000000` and `-align` with v2.23.0, checks the application payload byte for byte at file offset `0x400` (1,024 bytes), and verifies the result by flash readback and three cold boots.** [ST manual instructions](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/README.md#program-the-firmware-in-the-external-flash) · [ST deployment configuration](https://github.com/STMicroelectronics/STM32N6-GettingStarted-InstanceSegmentation/blob/v2.3.1/stmaic_STM32N6570-DK.conf#L46) · [Packaging patch](patches/instance_segmentation_signing_alignment.patch) · [Payload check](docs/publication_supplement_20261113/uart_it/deploy_20260914_060547_683657/deploy_uart_it_v1.py#L66-L68) · [Flash readback](docs/a1_reproducible_20260918/flash_manifest.json) · [Cold boots](docs/a5_acceptance_20260919/cold_boots.json)
 
@@ -58,8 +55,7 @@ Running the model on the STM32N6 required two steps. The original PyTorch model 
 
 In the first firmware, the camera supplied 256 × 256 RGB images and postprocessing decoded the two model outputs into boxes and masks for the LCD. Flashing the boot image, application and model data to external flash let the board boot independently and run both fixed-image and live-camera tests.
 
-<details>
-<summary>Model conversion diagram, build steps and source files (stages 1–6)</summary>
+#### Model conversion diagram, build steps and source files (stages 1–6)
 
 ```mermaid
 flowchart TD
@@ -95,8 +91,6 @@ The export used Ultralytics 8.3.157, ONNX 1.16.1 (opset 19), onnxslim 0.1.96, on
 | **5. Runtime, memory placement and firmware flashing** | Align Cortex-M55 runtime headers/libraries, place model commands and postprocessing workspaces, correct image headers/alignment, and flash the bootloader, application, weights and command data for standalone boot. | [Build configuration](firmware/Application/STM32N6570-DK/STM32CubeIDE/.cproject) · [Linker script](firmware/Application/STM32N6570-DK/STM32CubeIDE/STM32N657xx.ld) · [Image patch](patches/instance_segmentation_signing_alignment.patch) · [Deployment script](scripts/deploy_n6_seg.sh) |
 | **6. Camera, UART and person-region events** | Integrate capture, cache maintenance, inference, segmentation display, structured UART and person entry/exit events; add timing and failure handling, and retain the historical interrupt-driven UART experiment and restoration records. | [Main application](firmware/Application/STM32N6570-DK/Src/main.c) · [Camera pipeline](firmware/Application/STM32N6570-DK/Src/app_camerapipeline.c) · [Region events](firmware/Application/STM32N6570-DK/Inc/project_region_event.h) · [UART experiment](docs/publication_supplement_20261113/uart_it/source_snapshot/README.md) |
 
-</details>
-
 ### Detection accuracy after quantization and deployment
 
 Once the first firmware could draw detections, the question was whether quantization or deployment changed them. Each image was run through the floating-point model on the computer (FP32), the quantized model on the computer (INT8), and that same quantized model on the board. The first pair isolates quantization and the second checks board deployment. All three used the same 256 × 256 RGB pixels encoded for each input type, and the same host postprocessor produced the boxes and masks.
@@ -129,15 +123,12 @@ With one person in view, a full update took **123.971 ms**. Waiting for a frame 
 
 One of the fixed images was also used to time 58 execution blocks in the compiled model. The two longest-running blocks accounted for **56.71%** of total block time. [Fixed-image and execution-block measurements](docs/a3_performance_20260918/README.md)
 
-<details>
-<summary>Memory allocation, rebuild and stability checks on the original firmware (stages 7–8)</summary>
+#### Memory allocation, rebuild and stability checks on the original firmware (stages 7–8)
 
 | Stage | Work | Code and records |
 | --- | --- | --- |
 | **7. Check detections, timing and memory allocation** | Compare three sets of model outputs on fixed images. Time full camera cycles and individual execution blocks, then reduce available NPU RAM and compare allocation, inference time and outputs. | [Model output checks](docs/a2_validation_20260918/README.md) · [Stage timings](docs/a3_performance_20260918/README.md) · [Memory comparison](docs/a4_memory_20260918/README.md) |
 | **8. Rebuild the firmware and verify board operation** | Pin the sources, patches and dependencies, run a clean build and verify flash readback. Board tests cover three cold boots, region entry/exit, a 30-minute stability retest, simulated capture timeout and production firmware restoration. | [Source and rebuild records](docs/a1_reproducible_20260918/README.md) · [Stability and fault tests](docs/a5_acceptance_20260919/README.md) · [Delivery index](docs/a5_acceptance_20260919/DELIVERY.md) |
-
-</details>
 
 ### Change the model and camera pipeline to address the bottlenecks
 
@@ -162,8 +153,7 @@ With the camera back in the loop, background frames and overlay updates were cou
 
 [Single-person firmware measurements](docs/performance-update/README.md#單人韌體演進) · [Mixed-scene serial log](docs/performance-update/evidence/mixed-scene.log) · [Release endurance records](docs/performance-update/host-results.json)
 
-<details>
-<summary>Version-by-version changes, region fixes and test records (stages 9.1–9.6)</summary>
+#### Version-by-version changes, region fixes and test records (stages 9.1–9.6)
 
 | Stage | Work | Code and records |
 | --- | --- | --- |
@@ -173,8 +163,6 @@ With the camera back in the loop, background frames and overlay updates were cou
 | **9.4. Prefer recent frames and fix false region exits** | Wait briefly when the next frame is almost ready. Single-person capture-to-display-submission latency at the 95th percentile fell from 66 to 58 ms. Use the person box’s horizontal center and clip its bottom edge to the image. Occupancy held through 1,000 stationary updates. | [Region logic](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_region_event.h) · [Board records](docs/performance-update/host-results.json) |
 | **9.5. Apply a lower score threshold to small person boxes** | A person box with visible height under 64 pixels in the 256 × 256 input gets a 0.20 threshold. Other people and all other classes use 0.25. Check misses and false positives on labeled images, then verify operation at the original position and at a distance. | [Score rule](firmware/small_person_1/Application/STM32N6570-DK/Inc/project_person_score.h) · [Threshold comparison](docs/performance-update/README.md#單人場景與持續運作) |
 | **9.6. Validate the release and compare it with ST on the same board** | Run the same fixed inputs and two single-person windows per model. Measure 47,000 continuous and 3,000 mixed-scene updates on the release. Score all 80 classes on 5,000 COCO validation images on the host. | [Same-board comparison](docs/performance-update/README.md#三個模型在同一塊開發板的比較) · [Mixed-scene serial log](docs/performance-update/evidence/mixed-scene.log) · [Per-class scores](docs/performance-update/evidence/coco5000-by-class.csv) |
-
-</details>
 
 ## Camera, inference and display
 
