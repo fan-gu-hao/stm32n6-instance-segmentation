@@ -10,7 +10,9 @@ The camera feeds two paths. One keeps the live background on the LCD moving. The
 
 In a single-person test, the demonstration firmware (`small_person_1`) delivered **30.11 camera preview frames/s**. The foreground boxes and masks update with each new inference result. A separate **30.1-minute** board run recorded **47,000 overlay updates**, averaging **26.003 updates/s** and reaching **27.671 updates/s** over its fastest stretch of 1,000 consecutive updates. [Board measurements and test conditions](docs/performance-update/README.md#單人場景與持續運作)
 
-![Bounding boxes and instance masks for a person, laptop, cup and bottle on the STM32N6570-DK](assets/demo/stm32n6-instance-segmentation.jpg)
+![Live camera view on the STM32N6570-DK with boxes and colored masks over a person, a bottle, a cup and a tablet](assets/demo/stm32n6-instance-segmentation.jpg)
+
+The boxes mark object locations, and the colored masks show which parts of the image belong to each object. The person is green, the bottle yellow and the cup pink. The tablet at the lower left has a purple mask and is labeled `laptop` by the model.
 
 ## Project Goal and Deliverables
 
